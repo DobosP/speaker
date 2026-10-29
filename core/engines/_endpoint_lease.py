@@ -1,6 +1,8 @@
 """Exact optional endpoint-model retirement; never free an admitted native owner."""
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from enum import Enum
 import threading
 
 _REGISTRY_LOCK = threading.Lock()
@@ -34,6 +36,20 @@ def _forget_retirement(lease):
 
 class EndpointModelRetired(RuntimeError):
     pass
+
+
+class EndpointTryStatus(str, Enum):
+    DECODED = "decoded"
+    COLD = "cold"
+    BUSY = "busy"
+    RETIRED = "retired"
+    ERROR = "error"
+
+
+@dataclass(frozen=True, slots=True)
+class EndpointTryResult:
+    status: EndpointTryStatus
+    value: object = field(default=None, repr=False)
 
 
 class EndpointModelLease:
@@ -112,6 +128,62 @@ class EndpointModelLease:
                         self._active = False
                 if holder is not None:
                     self._finish_release(holder)
+
+    def try_run_warmed(self, operation):
+        """Try one existing warm handle without waiting, loading or retrying.
+
+        Caller callbacks run outside the state lock. An admitted operation has
+        the same retirement ownership as ``run`` and retains the handle until
+        native return, including reentrant retirement and exception paths.
+        """
+        if not callable(operation):
+            return EndpointTryResult(EndpointTryStatus.ERROR)
+        with self._state:
+            if self._retired:
+                return EndpointTryResult(EndpointTryStatus.RETIRED)
+        try:
+            _require_certain_cleanup()
+        except Exception:
+            return EndpointTryResult(EndpointTryStatus.ERROR)
+        if not self._operation.acquire(blocking=False):
+            return EndpointTryResult(EndpointTryStatus.BUSY)
+        native = None
+        entered = False
+        try:
+            with self._state:
+                if self._retired:
+                    return EndpointTryResult(EndpointTryStatus.RETIRED)
+                native = self._native
+                if native is None:
+                    return EndpointTryResult(EndpointTryStatus.COLD)
+                self._active = True
+                entered = True
+            try:
+                value = operation(native)
+            except Exception:
+                return EndpointTryResult(EndpointTryStatus.ERROR)
+            with self._state:
+                retired = self._retired
+            if retired:
+                return EndpointTryResult(EndpointTryStatus.RETIRED)
+            return EndpointTryResult(EndpointTryStatus.DECODED, value)
+        finally:
+            # Preserve exact active-owner cleanup; no native view is borrowed
+            # when idle becomes visible, and no destructor runs under _state.
+            native = None
+            if entered:
+                with self._state:
+                    if self._retired and not self._cleanup_started:
+                        self._cleanup_started = True
+                        self._launch_confirmed = True
+                        holder = [self._native]
+                        self._native = None
+                    else:
+                        holder = None
+                        self._active = False
+                if holder is not None:
+                    self._finish_release(holder)
+            self._operation.release()
 
     def _publish_closed_locked(self):
         if self._release_succeeded and self._launch_confirmed and not self._cleanup_failed:

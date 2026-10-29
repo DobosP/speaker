@@ -1879,3 +1879,26 @@ No native/model/audio-device/profile activation. Collector, warmed lease ports
 and worker are separately integrating; this checkpoint deliberately imports no
 product wiring into Runtime/Sherpa. Parent owns final combined/effect/native
 recording qualification and the later live decision.
+
+
+## 2026-10-29 — ADR-0262 owned source and warmed control verifier
+
+Valid until: source/worker/model ports or product integration changes — then treat as history.
+
+The isolated helper adds full contiguous real-PCM collection, fresh primary
+CONTROL stream port, distinct ASR/gate domains, once-per-burst earliest-reader
+cause, sticky invalid-source rejection and owned quiet/native completion. One
+persistent worker retains1active+latest pending and borrows the SAME warm-only
+SenseVoice lease with no model load/close, ordinary ASR retirement or runtime
+mutation. Original regular lease.run/Sense.transcribe remain unchanged. Source
+callbacks/native retirement/publication do not run under worker/state locks;
+entered lifetimes and uncertain restart fail closed. Default-disabled FileReplay
+SOURCE_COMPLETE binds all original caller samples; lexical tail is never owned
+PCM or native-endpoint authority. Parent owns physical gates and runtime claim.
+
+Final affected fake gate184passed/2.48s across8files, including existing lease,
+SenseVoice and Qwen adapter regressions; scoped Ruff, whitespace/docs pass.
+Earlier139/2failure run had two test-only port expectation mistakes (non-RLock
+mock and False-returning retirement mock), corrected without production changes.
+No model/native inference/device/profile activation. Parent owns combined
+runtime/hooks/profile/effectful recorded benchmark/full logic qualification.

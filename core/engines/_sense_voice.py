@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.audio_frontend import AudioResampler
-from ._endpoint_lease import EndpointModelLease
+from ._endpoint_lease import EndpointModelLease, EndpointTryResult, EndpointTryStatus
 from ._faster_whisper import _mono_float32, _positive_integer_sample_rate
 
 
@@ -62,6 +62,43 @@ class SenseVoiceEndpointRecognizer:
             return SenseVoiceResult(text.strip(), duration)
 
         return self._endpoint_lease.run(decode)
+
+    def try_transcribe_warmed(self, pcm, sample_rate, *, is_current=None):
+        """Borrow the same warm CPU model once; cold/busy never loads or waits."""
+        if is_current is not None and not callable(is_current):
+            return EndpointTryResult(EndpointTryStatus.ERROR)
+        try:
+            rate = _positive_integer_sample_rate(sample_rate)
+            samples = _mono_float32(pcm)
+            if not samples.size:
+                return EndpointTryResult(EndpointTryStatus.ERROR)
+            duration = samples.size / float(rate)
+            if rate != 16000:
+                resampler = self._resampler(rate, 16000, quality="VHQ")
+                samples = _mono_float32(resampler.process(samples, last=True))
+                if not samples.size:
+                    return EndpointTryResult(EndpointTryStatus.ERROR)
+        except Exception:
+            return EndpointTryResult(EndpointTryStatus.ERROR)
+
+        def check_source():
+            if is_current is not None and is_current() is not True:
+                raise RuntimeError("SenseVoice source was revoked")
+            self._endpoint_lease.ensure_open()
+
+        def decode(native):
+            check_source()
+            stream = native.create_stream()
+            stream.accept_waveform(16000, samples)
+            check_source()
+            native.decode_stream(stream)
+            check_source()
+            text = stream.result.text
+            if type(text) is not str:
+                raise RuntimeError("SenseVoice returned an invalid transcript")
+            return SenseVoiceResult(text.strip(), duration)
+
+        return self._endpoint_lease.try_run_warmed(decode)
 
     def close(self):
         """Request retirement; false means exact cleanup is still pending."""

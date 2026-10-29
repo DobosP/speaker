@@ -1767,3 +1767,42 @@ scope; no host mount or product guard was changed. No tests/source changed to
 resolve that environment issue. Final docs-only successor retains all12897
 verified runtime/test bytes. Packet14,043B/a82ed967 and bothrepeatOwner21→17/Mic4
 and STOP0/1+1/2 remain; no physical/live/default activation.
+
+## 2026-10-29 — ADR-0260 partial STOP input identity (isolated software)
+
+Valid until: runtime/controller/input ownership changes or combined qualification supersedes this record — then treat as history.
+
+The canonical CF4095c RED reproductions exercised actual held playback: a novel
+scoped acoustic partial STOP after an ordinary answer did not cut it; the same
+old partial delayed after a newer final incorrectly cut the newer reply.
+Two failures/22 deselected in0.37s are retained with the source packet under
+`~/work/_temp/codex__stop-partial-input-identity/red/`. No native/device/model.
+
+ADR-0260 stamps the producer's once-only fence generation/creation epoch into
+partial events, preserves per-acoustic first observation/claimed scope in the
+existing bounded revision gate, rejects stale owned/ambient spans before new
+ownership, and lets the controller use only the original tuple. An applied
+partial STOP closes the exact already-observed revision; later revisions/finals
+cannot borrow new turn scope. Previous final owner/action/continuation metadata
+is not copied or mutated. Existing stale checks/command/engine-attested paths
+remain. Confirmed echo behavior stays on separate ADR-0259.
+
+New24 model-free cases passed0.71s. Focused command, canonical Python `-B -m
+pytest -q -p no:cacheprovider tests/test_partial_stop_input_identity.py
+ tests/test_event_bus.py tests/test_always_on_agent.py tests/test_core_runtime.py
+ tests/test_final_preprocessing_cancel.py --tb=short`, with headless/no-local/
+single-thread environment, passed239 in14.30s. Source edits/tests were isolated
+from model-screen native windows; root granted the explicit unit window.
+Full combined gate and independent review pending. Fixing this broken authority
+path can unmask measured false STOP prefixes; it is not a false-trigger/live
+qualification or default/model promotion. No native/model/audio device run.
+
+Final ADR-0260 successor keeps rejected observed controls ahead of every grant
+invalidation, and checks an already-observed span's immutable receipt before
+any final acceptance/new generation. This covers queued-but-unapplied old STOP
+followed by newer final and late old final, without rebasing the source.
+Final **248 tests passed in16.31s** (33 new plus four existing files); independent
+peer static review GO on all four source files, composite990c6852c069e07d01261e784e2e1bee8a700479240380a15a48d6b534ed3236.
+The peer did not rerun tests. Original239 receipt remains pre-followup history.
+No native/model/device run or product/default adoption follows. Root owns the
+combined control-policy/effect and full logic gates.

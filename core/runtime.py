@@ -1861,6 +1861,10 @@ class VoiceRuntime:
             # diagnostic and consumes it.  Most importantly, do not let an echo
             # partial cancel a valid answer still in preprocessing.
             if self._resume.preview_self_echo(text):
+                if exact_control_class(text) == ("stop", ""):
+                    # STOP partials are effectful downstream. A known echo
+                    # cannot regain that authority through observation traffic.
+                    return
                 self.bus.publish(
                     AgentEvent.partial(
                         text, acoustic=acoustic, revision=revision

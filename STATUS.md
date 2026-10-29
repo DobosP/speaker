@@ -1,6 +1,6 @@
 # Status — speaker
 Single source of current truth: this file > newest accepted ADR in docs/adr/ > everything else (AGENTS.md, Docs discipline).
-Last verified: 2026-10-29 (prior combined full gate12897/40 skipped; ADR-0260 partial STOP identity focused248 pass; combined control/effect gate pending; live stopped).
+Last verified: 2026-10-29 (prior combined full12897/40 skipped; isolated STOP identity248/echo324 focused passes; combined control/effect gate pending; live stopped).
 Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `WORKLOG.md`.
 ## Current state — runtime
 - GitHub Actions are manual-only (ADR-0223). Dormant web HTTP/auth/JWT/static/limits/probes are Go, with explicit bounded Python text IPC;
@@ -80,6 +80,7 @@ Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `
   history and diagnostic schema v2 binds four private PCM16 tracks plus the f32le final-input spool
   (ADR-0028/0029/0038/0100/0108/0124/0126/0138).
 ## Live evidence and limits
+- ADR-0259 vetoes already-previewed self-echo STOP partials before semantic publication; ADR-0260 normal-turn partial identity follow-up remains required before landing. Engine/model/live STOP stays unqualified.
 - Exact physical STOP is red: `192151`/`193713` failed with enrollment on and off and route settling is unproven (ADR-0072). The 2026-07-16
   vault run recognized `vault` 0/6 and kept only post-GTCRN mic audio, so the failure seam is unknown (ADR-0077).
 - Private replay WER 0.00 is non-disjoint, the BPE candidate is not promotable and the public-v3 Small control stays rejected (ADR-0087);
@@ -110,8 +111,7 @@ Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `
 - Prior mobile (2026-10-05): `275 passed`, compiled Compact/asset gate `23 passed`, full analysis clean; current cached Sherpa 1.13.3/Gemma 0.16.5.
 - Prior Go HTTP/race/vet/native HTTP/image and fake pipe pass; Python scope `166 passed, 1 skipped`, adapter `73 passed`; installed SDK opt-in refused (missing closure).
 - Prior owner live (2026-10-05): fresh candidate passes 4090 Responsive compatibility; room noise still triggers instruction-copying. Stopped; route/server restored.
-- Prior Windows CPython 3.10.11: console echo exit 0 and `pip check` pass; doctor/mic deferred, no Windows READY or hardware claim.
-  Sherpa 1.13.2 differs from the 1.13.3 pin; optimized assets are incomplete and enrollment persistence uses unavailable POSIX APIs.
+- Prior Windows CPython3.10.11 console/pip check pass; no READY/mic claim. Sherpa1.13.2 differs from pin; assets incomplete and POSIX enrollment persistence unavailable.
 - Third-pass focused: watchdog 115, TTS 224, final-ASR 914/1 skip, Ollama terminal/owner 302; prior console Echo finalization passes without audio/models; earlier receipts in WORKLOG.
 ## Doc map
 - Full index: `README.md` §Documentation. Contract `AGENTS.md`; routes `docs/agent-map.md`; gates `docs/agent-testing.md` and

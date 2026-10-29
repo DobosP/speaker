@@ -1768,6 +1768,35 @@ resolve that environment issue. Final docs-only successor retains all12897
 verified runtime/test bytes. Packet14,043B/a82ed967 and bothrepeatOwner21→17/Mic4
 and STOP0/1+1/2 remain; no physical/live/default activation.
 
+
+## 2026-10-29 — Known self-echo STOP partial publication fence
+
+Valid until: the echo and separate normal-turn identity branches land — then treat as history.
+
+ADR-0259 adds only the four-line semantic-STOP early return inside the existing
+runtime preview-self-echo branch. The typed acoustic reproduction was RED before
+production edits (1failed/0.39s, active held playback cancelled), then the narrow
+scope passed28/0.89s with3 separate identity probes deselected. An initial
+unscoped text-only probe was already rejected by EventBus and was not the
+production typed-path reproduction. The pending-work test explicitly enables
+ResumeConfig's existing echo guard; no echo window/threshold or model changes.
+
+The normal-turn novel/expired/disabled-preview probes exposed stale inherited
+STOP generation and remain required follow-up work under reserved ADR-0260.
+The complete31-case RED source packet is preserved in task_temp/red-repro;
+ADR-0259 records its exact digest. Root explicitly requested the narrow branch
+and separate identity fix, with combined green verification before landing.
+No xfail or current-generation consumer bypass was added. This does not claim
+that model recognition, KWS/word-cut false controls or live echo behavior pass.
+Final focused checks and independent review follow after the native window.
+
+Echo-branch final focused gate:324passed in11.46s across its28 explicit tests
+plus resume/core runtime/preprocessing/conversation/lineage/rejected-final
+regressions; no skip/deselection in this final invocation. Scoped Ruff,
+whitespace and docs39/dead-links0/stale-terms0/retired-verbs0/orphans0 pass.
+The broader normal-turn probes remain source-preserved for ADR-0260; root will
+integrate and verify both fixes before landing. No native/device test ran.
+
 ## 2026-10-29 — ADR-0260 partial STOP input identity (isolated software)
 
 Valid until: runtime/controller/input ownership changes or combined qualification supersedes this record — then treat as history.

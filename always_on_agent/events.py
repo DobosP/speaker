@@ -62,10 +62,20 @@ class AgentEvent:
         *,
         acoustic: AcousticLineage | None = None,
         revision: int = 0,
+        input_generation: int | None = None,
+        input_epoch: int | None = None,
     ) -> "AgentEvent":
         if acoustic is None and revision != 0:
             raise ValueError("revision requires acoustic lineage")
         payload: dict[str, Any] = {"text": text, "is_final": False}
+        if input_generation is not None or input_epoch is not None:
+            if (
+                type(input_generation) is not int or input_generation < 1
+                or type(input_epoch) is not int or input_epoch < 0
+            ):
+                raise ValueError("partial input identity requires generation and epoch")
+            payload["input_generation"] = input_generation
+            payload["input_epoch"] = input_epoch
         if acoustic is not None:
             payload["acoustic"] = acoustic.to_payload()
             payload["revision"] = int(revision)
@@ -130,6 +140,7 @@ class AgentEvent:
         reason: str = "voice",
         *,
         already_cancelled: bool = False,
+        observed_partial: bool = False,
         input_generation: int | None = None,
         input_epoch: int | None = None,
         acoustic: AcousticLineage | None = None,
@@ -139,6 +150,10 @@ class AgentEvent:
             "reason": reason,
             "already_cancelled": bool(already_cancelled),
         }
+        if type(observed_partial) is not bool:
+            raise ValueError("observed_partial must be boolean")
+        if observed_partial:
+            payload["observed_partial"] = True
         if input_generation is not None:
             payload["input_generation"] = int(input_generation)
         if input_epoch is not None:

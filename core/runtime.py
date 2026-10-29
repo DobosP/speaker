@@ -362,6 +362,7 @@ class VoiceRuntime:
         ] = {}
         self._partial_fence_active = False
         self._partial_fence_generation: int | None = None
+        self._partial_fence_input_epoch: int | None = None
         self._partial_fence_acoustic_keys: frozenset[
             tuple[str, int, int, str]
         ] | None = None
@@ -1429,6 +1430,9 @@ class VoiceRuntime:
                 return None
             self._partial_fence_active = True
             self._partial_fence_acoustic_keys = acoustic_keys
+            # Bind epoch once, before allocation. Later updates may never lend
+            # a new epoch to audio already owned by this fence.
+            self._partial_fence_input_epoch = self.supervisor.input_epoch
             generation = self._allocate_input_generation_locked()
             self._partial_fence_generation = generation
             self._partial_fence_unheard = self._published_unheard_finals.get(
@@ -1442,6 +1446,7 @@ class VoiceRuntime:
             self._partial_fence_active = False
             generation = self._partial_fence_generation
             self._partial_fence_generation = None
+            self._partial_fence_input_epoch = None
             self._partial_fence_acoustic_keys = None
             self._partial_fence_unheard = None
             return generation
@@ -1461,6 +1466,7 @@ class VoiceRuntime:
             self._partial_fence_active = False
             generation = self._partial_fence_generation
             self._partial_fence_generation = None
+            self._partial_fence_input_epoch = None
             self._partial_fence_acoustic_keys = None
             published_unheard = self._partial_fence_unheard
             self._partial_fence_unheard = None
@@ -1832,12 +1838,23 @@ class VoiceRuntime:
         with self._terminal_effect_lock:
             if self._stopping:
                 return
+            input_cursor = (
+                self._latest_input_arrival_generation(), self.supervisor.input_epoch
+            )
             if not self._acoustic_revisions.accept(
-                acoustic, revision, final=False
+                acoustic, revision, final=False, input_cursor=input_cursor
             ):
                 log.debug(
                     "dropping stale acoustic partial: revision=%d", revision
                 )
+                return
+            try:
+                owned_partial_scope = self._acoustic_revisions.observed_partial_scope(
+                    acoustic, revision, input_cursor
+                )
+            except ValueError:
+                return
+            if owned_partial_scope is not None and owned_partial_scope != input_cursor:
                 return
             # A recognizer interim that already reads as our just-played TTS is
             # not new user speech.  Preview only: the final guard owns the echo
@@ -1855,11 +1872,22 @@ class VoiceRuntime:
                 # cannot fence a valid answer before a final is classified.
                 self.bus.publish(AgentEvent.partial(text, acoustic=acoustic, revision=revision))
                 return
-            partial_generation = (
-                self._begin_partial_fence(acoustic)
-                if normalize_text(text)
-                else None
-            )
+            partial_generation = None
+            partial_input_generation = partial_input_epoch = None
+            if normalize_text(text):
+                if owned_partial_scope is None:
+                    partial_generation = self._begin_partial_fence(acoustic)
+                    with self._input_generation_lock:
+                        # Later updates reuse this fence's creation-time epoch;
+                        # _begin_partial_fence retains its one-time effects.
+                        owned_partial_scope = (
+                            self._partial_fence_generation, self._partial_fence_input_epoch
+                        )
+                if not self._acoustic_revisions.bind_observed_partial_scope(
+                    acoustic, revision, input_cursor, owned_partial_scope
+                ):
+                    return
+                partial_input_generation, partial_input_epoch = owned_partial_scope
             if partial_generation is not None:
                 self.supervisor.cancel_pending_aux_tts()
             if self._dispatcher is not None:
@@ -1886,7 +1914,9 @@ class VoiceRuntime:
                         )
             self.bus.publish(
                 AgentEvent.partial(
-                    text, acoustic=acoustic, revision=revision
+                    text, acoustic=acoustic, revision=revision,
+                    input_generation=partial_input_generation,
+                    input_epoch=partial_input_epoch,
                 )
             )
 
@@ -1918,6 +1948,11 @@ class VoiceRuntime:
         final_at = time.perf_counter()
         with self._terminal_effect_lock:
             if self._stopping:
+                return
+            if not self._acoustic_revisions.final_input_is_current(
+                acoustic,
+                (self._latest_input_arrival_generation(), self.supervisor.input_epoch),
+            ):
                 return
             if not self._acoustic_revisions.accept(
                 acoustic, revision, final=True
@@ -3281,8 +3316,61 @@ class VoiceRuntime:
                 except Exception:  # noqa: BLE001 - retain primary failure
                     log.exception("reminder voice claim release failed")
 
+    def _apply_analyzer_stop(self, event: AgentEvent) -> None:
+        """One terminal section owns accepted analyzer STOP effects."""
+        if event.payload.get("already_cancelled", False):
+            return
+        with self._terminal_effect_lock:
+            if self._stopping:
+                return
+            # Runtime owns analyzer STOP end-to-end: generation validation,
+            # dispatcher retirement, supervisor cancellation, and physical
+            # playback cut share this terminal critical section.  Splitting
+            # those effects across subscribers let a newer turn land between
+            # the state cancel and engine stop.
+            if not self.supervisor.control_event_current(event.payload):
+                return
+            if "observed_partial" in event.payload:
+                if event.payload["observed_partial"] is not True:
+                    return
+                stopped_acoustic = AcousticLineage.try_from_payload(
+                    event.payload.get("acoustic")
+                )
+                if not self._acoustic_revisions.close_observed_partial(
+                    stopped_acoustic, event.payload.get("revision"),
+                    input_scope=(event.payload.get("input_generation"), event.payload.get("input_epoch")),
+                ):
+                    return
+            if self._dispatcher is not None:
+                self._dispatcher.cancel_pending()
+            if not self.supervisor.cancel_all_if_current(event.payload):
+                return
+            if "observed_partial" in event.payload:
+                # New scoped partial controls are admitted before any grant or
+                # conversation state is invalidated. Legacy controls retain
+                # their existing common event-prelude behavior.
+                self._post_barge_response.invalidate()
+                if self._conversation_admission is not None:
+                    self._conversation_admission.invalidate()
+            self._clear_arrival_continuation()
+            self._clear_published_unheard()
+            self._clear_partial_fence()
+            self._interrupt_playback_history()
+            self.engine.stop_speaking()
+            self._resume.note_cut()  # a spoken "stop" arms resume too
+            self._resume.note_playback_end()
+            # Stop also cancels pending fast-path actions (e.g. a running timer).
+            if self._intents is not None:
+                self._intents.cancel_all()
+
+
     # --- bus subscriber ---
     def _on_event(self, event: AgentEvent) -> None:
+        if event.kind == EventKind.CONTROL_STOP and "observed_partial" in event.payload:
+            # A stale observed revision must not even disarm an unrelated
+            # post-barge/conversation grant while its STOP is being rejected.
+            self._apply_analyzer_stop(event)
+            return
         if event.kind == EventKind.MAILBOX_FAULT:
             # Supervisor (the earlier subscriber) has already retired actor/task
             # ownership. Cut output immediately, then let a separate thread own
@@ -3632,30 +3720,7 @@ class VoiceRuntime:
                     is_followup=is_followup,
                 )
         elif event.kind == EventKind.CONTROL_STOP:
-            if event.payload.get("already_cancelled", False):
-                return
-            with self._terminal_effect_lock:
-                # Runtime owns analyzer STOP end-to-end: generation validation,
-                # dispatcher retirement, supervisor cancellation, and physical
-                # playback cut share this terminal critical section.  Splitting
-                # those effects across subscribers let a newer turn land between
-                # the state cancel and engine stop.
-                if not self.supervisor.control_event_current(event.payload):
-                    return
-                if self._dispatcher is not None:
-                    self._dispatcher.cancel_pending()
-                if not self.supervisor.cancel_all_if_current(event.payload):
-                    return
-                self._clear_arrival_continuation()
-                self._clear_published_unheard()
-                self._clear_partial_fence()
-                self._interrupt_playback_history()
-                self.engine.stop_speaking()
-                self._resume.note_cut()  # a spoken "stop" arms resume too
-                self._resume.note_playback_end()
-                # Stop also cancels pending fast-path actions (e.g. a running timer).
-                if self._intents is not None:
-                    self._intents.cancel_all()
+            self._apply_analyzer_stop(event)
 
     # --- synchronous helper for tests / console demo ---
     def wait_idle(

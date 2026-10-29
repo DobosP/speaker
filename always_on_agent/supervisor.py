@@ -64,6 +64,7 @@ from .continuation import (
     HeuristicContinuationClassifier,
 )
 from .event_bus import EventBus
+from .acoustic import AcousticLineage
 from .events import AgentEvent, EventKind, Mode
 from .followups import FollowupConfig, FollowupState
 from .memory import Memory, SessionMemory
@@ -782,7 +783,25 @@ class AgentSupervisor:
             self.shutdown()
             return
         if event.kind == EventKind.STT_PARTIAL:
-            self._handle_speech(str(event.payload.get("text", "")), is_final=False)
+            partial_control = None
+            if "input_generation" in event.payload or "input_epoch" in event.payload:
+                generation = event.payload.get("input_generation")
+                epoch = event.payload.get("input_epoch")
+                revision = event.payload.get("revision", 0)
+                if (
+                    type(generation) is not int or generation < 1
+                    or type(epoch) is not int or epoch < 0
+                    or type(revision) is not int or revision < 0
+                ):
+                    return
+                lineage = AcousticLineage.try_from_payload(event.payload.get("acoustic"))
+                if "acoustic" in event.payload and lineage is None:
+                    return
+                partial_control = (generation, epoch, lineage, revision)
+            self._handle_speech(
+                str(event.payload.get("text", "")), is_final=False,
+                partial_control=partial_control,
+            )
             return
         if event.kind == EventKind.STT_FINAL:
             metadata = event.payload.get("metadata")
@@ -1928,7 +1947,15 @@ class AgentSupervisor:
         self, text: str, *, is_final: bool,
         owner_verified: bool = False, origin: str = "unknown",
         metadata: object = None,
+        partial_control: tuple[int, int, AcousticLineage | None, int] | None = None,
     ) -> None:
+        if not is_final and partial_control is not None:
+            with self._cancel_lock:
+                if (
+                    self._stopped or partial_control[1] != self.input_epoch
+                    or partial_control[0] != self.latest_arrival_generation
+                ):
+                    return
         # Record the current turn's speaker-ID trust (fail-closed) so tasks created
         # from this utterance carry it to the action chokepoint. Set on every final
         # (partials don't create tasks) -- a new turn always re-establishes trust,
@@ -2105,6 +2132,22 @@ class AgentSupervisor:
                 priority=55,
             )
         )
+        if not is_final and decision.kind == IntentKind.STOP and partial_control is not None:
+            # A partial STOP has only this event's producer scope. It must not
+            # inherit the previous final's generation, owner, action bits or
+            # continuation metadata, nor look up a newer scope at consumption.
+            generation, epoch, lineage, revision = partial_control
+            with self._cancel_lock:
+                if (
+                    self._stopped or epoch != self.input_epoch
+                    or generation != self.latest_arrival_generation
+                ):
+                    return
+            self.publish(AgentEvent.stop(
+                decision.reason, input_generation=generation, input_epoch=epoch,
+                acoustic=lineage, revision=revision, observed_partial=True,
+            ))
+            return
         try:
             self._execute_decision(decision)
         finally:

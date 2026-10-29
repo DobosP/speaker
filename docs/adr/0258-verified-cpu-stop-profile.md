@@ -157,3 +157,21 @@ no Qwen/Runtime/output effects, invented initial quiet, caller EOF commitment or
 synthetic tail. The actual live CONTROL adapter deliberately never treats native
 endpoint/duration guesses as authority: completion is real VAD quiet3 only.
 A complete-file replay pass therefore cannot substitute for this diagnostic.
+
+## Metadata preparation amendment before any native run
+
+The first metadata-only preparation on1c3146a stopped before inference because
+the older shared benchmark reader requires a single filesystem link. The pinned
+6,001,680-byte Qwen CPU library legitimately has two cache hardlinks; all model
+bytes still match their validators. A dedicated model-only reader now binds
+regular bounded bytes and stable dev/inode/mode/link-count/size/mtime/ctime across
+named/open/after checks. All model aliases are read-only inside the worker.
+The audio/scorer single-link readers and application model pins are unchanged;
+no duplicate model copy or model/configuration/threshold change was introduced.
+Six targeted hardlink regressions raise the runner fake gate to46passes.
+
+ADR0262's pre-native rollover correction is integrated: stale idle context no
+longer drops first new ordinary speech or lets old continued voice acquire a
+new cause. The integrated ten-file source/controller/measurement gate now passes
+265tests in5.18s, including exact own-barge preservation and source revocation.
+No native recording inference or live test preceded these amendments.

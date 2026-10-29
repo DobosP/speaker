@@ -1,6 +1,6 @@
 # Status — speaker
 Single source of current truth: this file > newest accepted ADR in docs/adr/ > everything else (AGENTS.md, Docs discipline).
-Last verified: 2026-10-30 (rollover/source226 fakes; integrated focused762/1skip + metadata correction2/2; prior full12897/40 skipped; full/native qualification pending; live stopped).
+Last verified: 2026-10-30 (integrated source/controller/benchmark265 pass5.18s; prior full12897/40 skipped; full/native STOP qualification pending; live stopped).
 Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `WORKLOG.md`.
 ## Current state — runtime
 - GitHub Actions are manual-only (ADR-0223). Dormant web HTTP/auth/JWT/static/limits/probes are Go, with explicit bounded Python text IPC;

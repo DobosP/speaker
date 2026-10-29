@@ -21,6 +21,7 @@ from pathlib import Path
 import re
 import resource
 import shutil
+import stat
 import sys
 import time
 from typing import Callable
@@ -210,6 +211,52 @@ def config_binding(root, cfg):
     return {'inputs_sha256': _hash(rows), 'effective_sha256': _hash(asdict(cfg))}
 
 
+def _model_file_digest(path, maximum=inputs.MAX_MODEL_BYTES):
+    """Bind stable regular MODEL bytes, including existing hardlink metadata.
+
+    This measurement-only reader accepts cache aliases because every alias is
+    read-only inside the model worker namespace. Audio, manifests, score code
+    and private results retain their stricter single-link readers. Model pins
+    and the runtime's asset validators remain independently required.
+    """
+    descriptor = None
+    try:
+        if type(maximum) is not int or not 0 < maximum <= inputs.MAX_MODEL_BYTES:
+            raise QualificationError('model_binding_failed')
+        path = Path(os.path.abspath(path))
+        if path.resolve(strict=True) != path:
+            raise QualificationError('model_binding_failed')
+        before = path.lstat()
+        if (not stat.S_ISREG(before.st_mode) or before.st_nlink < 1
+            or not 0 < before.st_size <= maximum):
+            raise QualificationError('model_binding_failed')
+        def identity(value):
+            return (value.st_dev, value.st_ino, value.st_mode, value.st_nlink,
+                    value.st_size, value.st_mtime_ns, value.st_ctime_ns)
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
+                             | getattr(os, 'O_NONBLOCK', 0))
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode) or identity(opened) != identity(before):
+            raise QualificationError('model_binding_failed')
+        digest, size = hashlib.sha256(), 0
+        while block := os.read(descriptor, min(1024**2, maximum + 1 - size)):
+            size += len(block)
+            if size > maximum:
+                raise QualificationError('model_binding_failed')
+            digest.update(block)
+        after = os.fstat(descriptor)
+        if (size != before.st_size or identity(after) != identity(before)
+            or identity(path.lstat()) != identity(before)
+            or path.resolve(strict=True) != path):
+            raise QualificationError('model_binding_failed')
+        return digest.hexdigest(), size, before.st_nlink
+    except (OSError, ValueError, TypeError):
+        raise QualificationError('model_binding_failed') from None
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+
+
 def asset_binding(cfg):
     """Selected resources only, with paths kept private in the hashed inventory."""
     from core.engines._qwen_assets import BUNDLE_MANIFEST, validate_qwen_bundle
@@ -233,12 +280,14 @@ def asset_binding(cfg):
     rows = []
     total = 0
     for role, path in sorted(paths.items()):
-        digest, size = inputs._file_digest(path, inputs.MAX_MODEL_BYTES)
+        digest, size, links = _model_file_digest(path, inputs.MAX_MODEL_BYTES)
         total += size
-        rows.append({'role': role, 'sha256': digest, 'bytes': size})
+        rows.append({'role': role, 'sha256': digest, 'bytes': size, 'hardlink_count': links})
     if total > inputs.MAX_MODEL_BYTES:
         raise QualificationError('asset_budget_exceeded')
-    return {'sha256': _hash(rows), 'files': len(rows), 'bytes': total}
+    return {'sha256': _hash(rows), 'files': len(rows), 'bytes': total,
+            'hardlinked_files': sum(row['hardlink_count'] > 1 for row in rows),
+            'maximum_hardlink_count': max(row['hardlink_count'] for row in rows)}
 
 
 def _percentiles(values):

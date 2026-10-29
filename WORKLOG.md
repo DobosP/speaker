@@ -1992,3 +1992,18 @@ Final affected nine-file fake gate226passed2.07s, scoped Ruff/docs/whitespace
 pass. This is a targeted source-causality correction with no model reload,
 recording inference, runtime effects, audio device or live validation. Parent
 owns the amended integration/source freeze before any native qualification.
+
+
+## 2026-10-30 — pre-native preparation amendment and combined source check
+
+Valid until: source/measurement bindings or models/configuration change — then treat as history.
+
+Metadata preparation1 on1c3146a halted before any inference at the older reader's
+single-link requirement. Role-only stat inspection found the checksum-pinned
+6,001,680-byte CPU Qwen library has2links; remaining selected model files have1.
+The model-only reader now accepts stable regular hardlinks and hashes link count;
+audio/scorer readers and runtime asset validation remain unchanged. No model
+copies, new thresholds, activation or decoder parameters followed. Independent
+static review GO;46 runner fakes pass. The combined10-file source/controller/
+publication/recording-tool matrix passed265 in5.18s after rollover integration.
+No native or physical audio test ran before the amended prospective freeze.

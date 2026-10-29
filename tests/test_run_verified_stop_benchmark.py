@@ -495,3 +495,102 @@ def test_run_child_explicit_warm_precedes_native_attestation_and_replay(tmp_path
     assert report['phase_startup_seconds']['endpoint_model_warm_seconds'] >= 0
     assert len(report['repeats']) == 2
     assert bench.validate_outcome_sidecar(bench.read_private_json(output / 'outcome-masks.json'), report)
+
+
+def test_model_reader_accepts_stable_hardlinked_cache_without_weakening_audio(tmp_path):
+    import os
+    model = tmp_path / 'model.bin'; model.write_bytes(b'public-model-fixture')
+    alias = tmp_path / 'cache-alias.bin'; os.link(model, alias)
+    expected = (hashlib.sha256(model.read_bytes()).hexdigest(), model.stat().st_size, 2)
+    assert bench._model_file_digest(model) == expected
+    assert bench._model_file_digest(alias) == expected
+    with pytest.raises(bench.inputs.BenchmarkError):
+        bench.inputs._file_digest(model, bench.inputs.MAX_MODEL_BYTES)
+
+
+def mutate_on_model_read(monkeypatch, model, mutation):
+    import os
+    original = os.read
+    inode = model.stat().st_ino
+    changed = False
+    def read(fd, maximum):
+        nonlocal changed
+        data = original(fd, maximum)
+        if data and not changed and os.fstat(fd).st_ino == inode:
+            changed = True
+            mutation()
+        return data
+    monkeypatch.setattr(bench.os, 'read', read)
+
+
+def test_hardlinked_model_same_size_alias_mutation_with_restored_mtime_is_rejected(tmp_path, monkeypatch):
+    import os
+    import time
+    model = tmp_path / 'model.bin'; model.write_bytes(b'original public bytes')
+    alias = tmp_path / 'alias'; os.link(model, alias)
+    before = model.stat()
+    def mutate():
+        time.sleep(.01)
+        alias.write_bytes(b'replaced public bytes')
+        os.utime(alias, ns=(before.st_atime_ns, before.st_mtime_ns))
+    mutate_on_model_read(monkeypatch, model, mutate)
+    with pytest.raises(bench.QualificationError, match='^model_binding_failed$'):
+        bench._model_file_digest(model)
+    after = model.stat()
+    assert after.st_ino == before.st_ino and after.st_size == before.st_size
+    assert after.st_mtime_ns == before.st_mtime_ns and after.st_ctime_ns != before.st_ctime_ns
+
+
+def test_hardlink_count_change_during_model_hash_is_rejected(tmp_path, monkeypatch):
+    import os
+    model = tmp_path / 'model.bin'; model.write_bytes(b'public fixture')
+    alias = tmp_path / 'alias'; os.link(model, alias)
+    mutate_on_model_read(monkeypatch, model, lambda: os.link(alias, tmp_path / 'new-alias'))
+    with pytest.raises(bench.QualificationError, match='^model_binding_failed$'):
+        bench._model_file_digest(model)
+    assert model.stat().st_nlink == 3
+
+
+def test_model_named_replacement_during_hash_is_rejected(tmp_path, monkeypatch):
+    import os
+    model = tmp_path / 'model.bin'; model.write_bytes(b'public fixture')
+    alias = tmp_path / 'alias'; os.link(model, alias)
+    replacement = tmp_path / 'replacement'; replacement.write_bytes(b'public fixture')
+    mutate_on_model_read(monkeypatch, model, lambda: replacement.replace(model))
+    with pytest.raises(bench.QualificationError, match='^model_binding_failed$'):
+        bench._model_file_digest(model)
+
+
+def test_model_reader_rejects_symlink_parent_fifo_empty_and_oversized(tmp_path):
+    import os
+    model = tmp_path / 'model'; model.write_bytes(b'1234')
+    link = tmp_path / 'link'; link.symlink_to(model)
+    parent = tmp_path / 'parent'; parent.symlink_to(tmp_path, target_is_directory=True)
+    fifo = tmp_path / 'fifo'; os.mkfifo(fifo)
+    empty = tmp_path / 'empty'; empty.touch()
+    for path, limit in [(link, 100), (parent / 'model', 100), (fifo, 100), (empty, 100), (model, 3)]:
+        with pytest.raises(bench.QualificationError, match='^model_binding_failed$'):
+            bench._model_file_digest(path, limit)
+    for limit in (0, -1, True, bench.inputs.MAX_MODEL_BYTES + 1):
+        with pytest.raises(bench.QualificationError): bench._model_file_digest(model, limit)
+
+
+def test_asset_binding_hash_includes_model_hardlink_count(tmp_path, monkeypatch):
+    import os
+    from types import SimpleNamespace as NS
+    from core.engines import _qwen_assets as pins
+    bundle = tmp_path / 'qwen'; bundle.mkdir()
+    model, library = bundle / 'model', bundle / 'library'
+    for path in (model, library, bundle / pins.BUNDLE_MANIFEST): path.write_bytes(b'public pinned fixture')
+    sense = tmp_path / 'sense'; sense.mkdir()
+    for name in ('model.int8.onnx', 'tokens.txt'): (sense / name).write_bytes(b'public pinned fixture')
+    monkeypatch.setattr(pins, 'validate_qwen_bundle', lambda root: (model, library))
+    cfg = NS(asr_final_model=str(bundle), asr_final_verifier_model=str(sense))
+    before = bench.asset_binding(cfg)
+    os.link(model, tmp_path / 'model-cache-alias')
+    after = bench.asset_binding(cfg)
+    assert before['bytes'] == after['bytes']
+    assert before['sha256'] != after['sha256']
+    assert before['hardlinked_files'] == 0 and after['hardlinked_files'] == 1
+    assert after['maximum_hardlink_count'] == 2
+    assert bench.asset_binding(cfg) == after

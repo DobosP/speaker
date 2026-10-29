@@ -29,6 +29,29 @@ class AcousticRevisionGate:
         self._turns: OrderedDict[tuple[str, int, int, str], _TurnState] = OrderedDict()
         self._stream_high_water: OrderedDict[str, int] = OrderedDict()
 
+    def can_accept(
+        self, acoustic: AcousticLineage | None, revision: int, *, final: bool,
+        input_cursor: tuple[int, int] | None = None,
+    ) -> bool:
+        """Pure preflight matching accept; never advances revision/high-water."""
+        if input_cursor is not None and not self._valid_input_pair(input_cursor, minimum_generation=0):
+            return False
+        if acoustic is None:
+            return True
+        if type(revision) is not int or revision < 0:
+            return False
+        high = {}
+        for span in acoustic.spans:
+            if span.turn_index is not None:
+                latest = high.get(span.stream_id, self._stream_high_water.get(span.stream_id, -1))
+                if span.turn_index < latest:
+                    return False
+                high[span.stream_id] = max(latest, span.turn_index)
+            previous = self._turns.get(span.key)
+            if previous is not None and (previous.closed or revision <= previous.revision):
+                return False
+        return True
+
     def accept(
         self,
         acoustic: AcousticLineage | None,

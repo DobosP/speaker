@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from threading import Lock, Timer
 from typing import Callable, Mapping, Optional
@@ -65,6 +66,8 @@ from .continuation import (
 )
 from .event_bus import EventBus
 from .acoustic import AcousticLineage
+from .input_causes import SourceCause
+from .speech_analyzer import exact_control_class
 from .events import AgentEvent, EventKind, Mode
 from .followups import FollowupConfig, FollowupState
 from .memory import Memory, SessionMemory
@@ -171,7 +174,15 @@ class AgentSupervisor:
         record_user_memory: Optional[Callable[[str], None]] = None,
         on_input_claimed: Optional[Callable[[int], None]] = None,
         on_continuation_started: Optional[Callable[[int, int, str], None]] = None,
+        input_effect_lock=None,
+        on_input_epoch_changed: Callable[[int, SourceCause | None], None] | None = None,
+        verified_stop_required: bool = False,
     ):
+        if type(verified_stop_required) is not bool:
+            raise TypeError("verified_stop_required must be boolean")
+        self._verified_stop_required = verified_stop_required
+        self._input_effect_lock = input_effect_lock if input_effect_lock is not None else nullcontext()
+        self._on_input_epoch_changed = on_input_epoch_changed
         self.bus = bus or EventBus()
         self.state = SupervisorState()
         self.memory = memory or SessionMemory()
@@ -766,6 +777,11 @@ class AgentSupervisor:
         return True
 
     def handle_event(self, event: AgentEvent) -> None:
+        if (event.kind in {EventKind.STT_OBSERVATION, EventKind.STOP_APPLIED}
+            or (self._verified_stop_required and event.kind in {EventKind.STT_PARTIAL, EventKind.STT_ABORTED})):
+            # UI/diagnostic data must not reach analyzer state, revision gates,
+            # follow-ups, final trust metadata or semantic control dispatch.
+            return
         # STT_PARTIAL is the highest-volume kind (one per ASR frame) and no
         # consumer reads partials back out of the log -- keep it out so the
         # bounded event_log isn't churned through by interim transcripts
@@ -782,6 +798,10 @@ class AgentSupervisor:
             # late worker publications are gated by _stopped.
             self.shutdown()
             return
+        if self._verified_stop_required and event.kind == EventKind.STT_FINAL:
+            text = event.payload.get("text", "")
+            if type(text) is not str or exact_control_class(text) == ("stop", ""):
+                return
         if event.kind == EventKind.STT_PARTIAL:
             partial_control = None
             if "input_generation" in event.payload or "input_epoch" in event.payload:
@@ -1163,7 +1183,9 @@ class AgentSupervisor:
 
         return self.tasks.cancel_tool_call(tool_call_id, identity)
 
-    def cancel_all(self, *, invalidate_inputs: bool = True) -> None:
+    def cancel_all(
+        self, *, invalidate_inputs: bool = True, continuation_cause: SourceCause | None = None,
+    ) -> None:
         """Preempt every active/queued/pending task. Safe to call from the audio
         thread (runtime barge-in/stop) or the bus thread (CONTROL_STOP).
 
@@ -1176,9 +1198,11 @@ class AgentSupervisor:
         only through :meth:`cancel_tool_call`; its later task result remains
         speech-suppressed. A mutation still waiting to claim provider start is
         cancelled by this speech-generation transition."""
-        with self._cancel_lock:
-            self._cancel_all_locked(invalidate_inputs=invalidate_inputs)
-        self._after_cancel_all()
+        with self._input_effect_lock:
+            with self._cancel_lock:
+                self._cancel_all_locked(invalidate_inputs=invalidate_inputs,
+                                        continuation_cause=continuation_cause)
+            self._after_cancel_all()
 
     def cancel_all_if_current(
         self,
@@ -1187,14 +1211,17 @@ class AgentSupervisor:
         invalidate_inputs: bool = True,
     ) -> bool:
         """Atomically validate a control identity and apply cancellation."""
-        with self._cancel_lock:
-            if not self._control_event_current_locked(payload):
-                return False
-            self._cancel_all_locked(invalidate_inputs=invalidate_inputs)
-        self._after_cancel_all()
-        return True
+        with self._input_effect_lock:
+            with self._cancel_lock:
+                if not self._control_event_current_locked(payload):
+                    return False
+                self._cancel_all_locked(invalidate_inputs=invalidate_inputs)
+            self._after_cancel_all()
+            return True
 
-    def _cancel_all_locked(self, *, invalidate_inputs: bool) -> None:
+    def _cancel_all_locked(
+        self, *, invalidate_inputs: bool, continuation_cause: SourceCause | None = None,
+    ) -> None:
         self._cancel_speech_locked()
         release_candidates: dict[str, TaskIdentity] = {
             task.task_id: task.identity
@@ -1224,6 +1251,8 @@ class AgentSupervisor:
         release_candidates.update(self._pending_output_bindings)
         if invalidate_inputs:
             self.input_epoch += 1
+            if self._on_input_epoch_changed is not None:
+                self._on_input_epoch_changed(self.input_epoch, continuation_cause)
         log.info(
             "cancel_all: speech_epoch=%d input_epoch=%d %d active, "
             "%d pending-audio, %d queued, %d pending-confirm",
@@ -2083,6 +2112,8 @@ class AgentSupervisor:
             self.state.mode,
             has_pending_confirmation=bool(self.state.pending_confirmations),
         )
+        if self._verified_stop_required and decision.kind == IntentKind.STOP:
+            return  # Only verified closed callback or explicit control may act.
         if is_final and self.state.turn_metadata.get(
             "post_barge_response_only"
         ):

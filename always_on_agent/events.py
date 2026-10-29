@@ -10,6 +10,8 @@ from .acoustic import AcousticLineage
 
 class EventKind(str, Enum):
     STT_PARTIAL = "stt.partial"
+    STT_OBSERVATION = "stt.observation"
+    STOP_APPLIED = "control.stop.applied"
     STT_FINAL = "stt.final"
     STT_ABORTED = "stt.aborted"
     AMBIENT_TRANSCRIPT = "stt.ambient"
@@ -54,6 +56,14 @@ class AgentEvent:
     payload: dict[str, Any] = field(default_factory=dict)
     priority: int = 100
     timestamp: float = field(default_factory=time.time)
+
+    @classmethod
+    def observation(cls, text: str, *, is_final: bool = False) -> "AgentEvent":
+        """UI data only: no acoustic revision, input ownership or control route."""
+        if type(text) is not str or type(is_final) is not bool:
+            raise ValueError("invalid transcript observation")
+        return cls(EventKind.STT_OBSERVATION,
+                   {"text": text[:4096], "is_final": is_final}, priority=90)
 
     @classmethod
     def partial(

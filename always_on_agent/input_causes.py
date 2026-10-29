@@ -199,6 +199,20 @@ class InputCauseRegistry:
             self._admitted = entry.order
             return cause
 
+    def can_admit(self, cause: SourceCause) -> bool:
+        """Pure ordinary-input check; newer unadmitted observations do not veto."""
+        with self._lock:
+            entry = self._valid_locked(cause)
+            return bool(entry is not None
+                        and (self._admitted is None or entry.order >= self._admitted))
+
+    def can_barge(self, cause: SourceCause) -> bool:
+        """A current audio cause may preserve its own barge continuation once."""
+        with self._lock:
+            entry = self._valid_locked(cause)
+            return bool(entry is not None and not entry.promoted
+                        and self._stop_current_locked(cause))
+
     def admit(self, cause: SourceCause) -> bool:
         """Admit an input cause, not a numeric runtime generation. Idempotent."""
         with self._effect_lock, self._lock:

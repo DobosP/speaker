@@ -1902,3 +1902,24 @@ Earlier139/2failure run had two test-only port expectation mistakes (non-RLock
 mock and False-returning retirement mock), corrected without production changes.
 No model/native inference/device/profile activation. Parent owns combined
 runtime/hooks/profile/effectful recorded benchmark/full logic qualification.
+## 2026-10-29 — ADR-0261 opt-in verified STOP controller checkpoint
+
+Valid until: source integration, strict policy or combined qualification changes — then treat as history.
+
+The strict Runtime/EventBus/Supervisor path makes raw voice partials/aborts/STOP
+finals observational before revision or semantic side effects. Opaque source
+causes distinguish older ordinary ASR generation promotion from genuinely newer
+explicit/audio input. Closed verified STOP and manual commands claim/check/effect
+inside the shared terminal lock; stale acoustic preflight precedes any cause or
+grant mutation. Same-cause barge continuation is bounded to one epoch promotion.
+STOP_APPLIED traces report completed effects as data only, including legacy
+comparison paths, without granting cancellation or clearing newer grants.
+
+Final authorized command (canonical venv, no models/devices):
+`python -B -m pytest -q -p no:cacheprovider tests/test_verified_stop_runtime.py tests/test_input_causes.py tests/test_verified_stop_dto.py tests/test_stop_admission.py tests/test_partial_stop_input_identity.py tests/test_event_bus.py tests/test_always_on_agent.py tests/test_core_runtime.py tests/test_final_preprocessing_cancel.py --tb=short`
+passed **369 in14.71s**. Scoped Ruff and whitespace pass. An earlier expanded
+gate failed only the explicit closed EventKind policy fixture, corrected to
+include the two declared data kinds; earlier363-pass receipt predates the last
+six regressions. Runtime has37 new tests covering actual fake playback effects,
+not actual microphone/source/model/physical latency. Strict default is False;
+combined producer/floor/speaker/source/effect qualification remains pending.

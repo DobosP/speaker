@@ -1,7 +1,7 @@
 # ADR-0261: Preserve causal input identity across verified STOP work
 
 Date: 2026-10-29
-Status: protocol foundation accepted; strict runtime wiring and combined product qualification pending
+Status: protocol and opt-in controller software accepted; combined source/product qualification pending
 
 ## Context
 
@@ -109,3 +109,44 @@ The revised foundation/DTO gate passed **48 tests in0.76s**, with scoped Ruff
 and whitespace clean. Two barrier-controlled thread tests cover queued explicit
 intent preservation and observed stale-frame refusal across a held effect
 section. Runtime supplies the shared lock only in the future opt-in mode.
+
+
+## Opt-in controller wiring checkpoint
+
+`VoiceRuntime(verified_stop_required=True)` exposes the observation port and
+synchronous verified-result callback. Its default remains False. Strict raw
+voice partials, aborts and original STOP finals become UI-only observations
+before Runtime, EventBus or Supervisor revision/high-water/semantic processing.
+Legacy voice string and command/KWS callbacks cannot claim manual authority.
+Ordinary admitted finals retain echo, conversation, origin and owner boundaries;
+their causal admission follows pure acoustic preflight and dynamic rejection
+checks. Stale rejected-owner finals cannot clear a newer grant or advance the
+admitted cause. Ordinary ASR promotion does not invalidate a newer STOP cause.
+
+The complete callback uses the shared ADR-0262 lossless grammar and validates
+source-boundary kind, rate/carrier bounds, speaker rejection, dynamic self-echo,
+current source cause and original acoustic revision under the existing terminal
+effect lock. SOURCE_COMPLETE is restricted to FILE_REPLAY. Pure acoustic
+preflight runs before one-use cause claim, then final revision acceptance and
+closed STOP effects run in that same section. No queue, LLM, command-map lookup,
+owner/action bit or previous-final metadata grants this authority.
+
+Supervisor epoch changes update the registry under the same lock; a single
+accepted generic barge may preserve only its own continuing audio cause.
+Explicit manual reservation, mapping and effect share one section, so an older
+command cannot cancel typed intent admitted during a mapping gap. Existing
+explicit semantic aliases remain available. STOP_APPLIED is a data-only trace
+published after completed command/analyzer/verified effects, with fixed reasons
+command_stop/analyzer_stop/verified_stop. It never fences a span, enters analyzer
+state or clears grants; legacy control acknowledgments remain compatible.
+
+The final nine-file model-free gate passed **369 tests in14.71s**, including
+37 new controller cases, with scoped Ruff and whitespace clean. The earlier
+363-test gate predates the last stale-proof/manual-race/effect-receipt cases.
+One intermediate expanded run exposed a closed EventKind fixture needing the
+two declared data kinds; its corrected gate passed. These checks use fake
+engines and real controller cancellation only. They prove neither hardware
+source ownership, model quality, acoustic end-of-utterance, live self-echo nor
+physical playback latency. Capture/worker/publisher integration, independent
+review and the combined effectful recorded gate remain required; no default
+profile or live session is enabled here.

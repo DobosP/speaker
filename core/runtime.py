@@ -12,7 +12,7 @@ from threading import Event, Thread
 from typing import Callable, Mapping, Optional
 
 from always_on_agent.capabilities import create_default_capabilities
-from always_on_agent.acoustic import AcousticLineage
+from always_on_agent.acoustic import AcousticLineage, AcousticSource
 from always_on_agent.continuation import ContinuationConfig
 from always_on_agent.conversation_admission import ConversationAdmission, ConversationAdmissionConfig
 from always_on_agent.event_bus import EventBus
@@ -26,6 +26,7 @@ from always_on_agent.models import (
     SYNTHETIC_RESUME_TAIL_METADATA_KEY,
 )
 from always_on_agent.post_barge import PostBargeResponseGate
+from always_on_agent.input_causes import InputCauseRegistry, SourceCause
 from always_on_agent.react import PlannerConfig, attach_react_capability, should_escalate
 from always_on_agent.session_actor import PlaybackAdmission, TaskIdentity
 from always_on_agent.speech_analyzer import (
@@ -57,6 +58,8 @@ from .engine import (
     PlaybackReceipt,
     TrackedSpeech,
     TranscriptAbort,
+    VerifiedStopResult,
+    StopBoundaryKind,
 )
 from .intents import LocalIntentHandler
 from .input_lineage import AcousticRevisionGate
@@ -244,7 +247,11 @@ class VoiceRuntime:
         post_barge_response_window_sec: float = 8.0,
         diagnostic_observer: Optional[Callable[[object], object]] = None,
         diagnostic_invalidator: Optional[Callable[[str], object]] = None,
+        verified_stop_required: bool = False,
     ):
+        if type(verified_stop_required) is not bool:
+            raise TypeError("verified_stop_required must be boolean")
+        self._verified_stop_required = verified_stop_required
         if type(warm_start_policy) is not str or warm_start_policy not in {"all", "fast"}:
             raise ValueError("warm_start_policy must be 'all' or 'fast'")
         self._warm_start_policy = warm_start_policy
@@ -324,7 +331,7 @@ class VoiceRuntime:
         # corrections before the brain sees it. See core/cleanup.py.
         self._cleaner = cleaner
         self._stream_tts = bool(stream_tts)
-        self.bus = EventBus()
+        self.bus = EventBus(verified_stop_required=verified_stop_required)
         # Set by stop() before any teardown step; _on_event drops
         # action-producing events (TTS_REQUEST) once true.
         self._stopping = False
@@ -340,6 +347,10 @@ class VoiceRuntime:
         # barge-in/stop. It is never held across an LLM/provider call; local
         # intents and bus publication are the only potentially visible effects.
         self._terminal_effect_lock = threading.RLock()
+        self._input_causes = (
+            InputCauseRegistry(effect_lock=self._terminal_effect_lock)
+            if verified_stop_required else None
+        )
         self._acoustic_revisions = AcousticRevisionGate()
         # A confirmed acoustic barge is conversational provenance, not speaker
         # identity.  Keep exactly one bounded response-only grant across the
@@ -581,6 +592,9 @@ class VoiceRuntime:
             runtime_owns_stop=True,
             defer_output_until_tts_admission=True,
             defer_output_until_playback_receipt=self._tracked_playback,
+            verified_stop_required=verified_stop_required,
+            input_effect_lock=self._terminal_effect_lock if verified_stop_required else None,
+            on_input_epoch_changed=self._on_input_epoch_changed if verified_stop_required else None,
         )
         self.supervisor.state.mode = start_mode
         if self._intents is not None and hasattr(self._intents, "bind_speak"):
@@ -764,6 +778,32 @@ class VoiceRuntime:
             except Exception:  # noqa: BLE001 - maintenance must keep running
                 log.exception("reminder voice-announcement poll failed")
 
+    def _on_input_epoch_changed(self, epoch: int, cause: SourceCause | None) -> None:
+        # Supervisor holds the SAME effect RLock before its cancel lock. No
+        # model/callback occurs under the short source-registry lock.
+        if self._input_causes is not None and epoch > self._input_causes.context_cell.value.epoch:
+            self._input_causes.advance_epoch(epoch, preserve_cause=cause)
+
+    def _observe_voice(self, text: str, *, is_final: bool = False) -> None:
+        if not self._stopping and type(text) is str:
+            self.bus.publish(AgentEvent.observation(text, is_final=is_final))
+
+    def submit_text(self, text: str) -> None:
+        """Explicit local UI/console text, separately owned from audio callbacks."""
+        self._on_final(text)
+
+    def _on_legacy_voice_final(self, text: str) -> None:
+        if self._verified_stop_required:
+            self._observe_voice(text, is_final=True)
+        else:
+            self._on_final(text)
+
+    def _on_legacy_voice_command(self, text: str) -> None:
+        if self._verified_stop_required:
+            self._observe_voice(text, is_final=True)
+        else:
+            self._on_command(text)
+
     # --- lifecycle ---
     def start(self, *, run_bus: bool = True) -> None:
         """Start the engine. ``run_bus=True`` runs the event loop on a
@@ -775,11 +815,11 @@ class VoiceRuntime:
             EngineCallbacks(
                 on_partial=self._on_partial,
                 on_partial_result=self._on_partial_result,
-                on_final=self._on_final,
+                on_final=self._on_legacy_voice_final if self._verified_stop_required else self._on_final,
                 on_final_result=self._on_final_result,
                 on_barge_in=self._on_barge_in,
                 on_barge_in_result=self._on_barge_in_result,
-                on_command=self._on_command,
+                on_command=self._on_legacy_voice_command if self._verified_stop_required else self._on_command,
                 on_command_result=self._on_command_result,
                 on_control_stop_result=self._on_control_stop_result,
                 on_transcript_abort=self._on_transcript_abort,
@@ -790,6 +830,8 @@ class VoiceRuntime:
                 # after playback ends that reads like a just-spoken sentence
                 # is the assistant's own echo (core/resume.py).
                 on_speech_end=self._resume.note_playback_end,
+                input_observer=self._input_causes.observer if self._input_causes is not None else None,
+                on_verified_stop_result=self._on_verified_stop_result if self._verified_stop_required else None,
             )
         )
         if run_bus:
@@ -932,6 +974,8 @@ class VoiceRuntime:
         # action-producing events once this is set.
         with self._terminal_effect_lock:
             self._stopping = True
+            if self._input_causes is not None:
+                self._input_causes.advance_epoch(self.supervisor.input_epoch + 1)
             self._post_barge_response.invalidate()
             if self._reply_voice_continuity is not None:
                 self._reply_voice_continuity.clear()
@@ -1779,6 +1823,9 @@ class VoiceRuntime:
 
     def _on_transcript_abort(self, result: TranscriptAbort) -> None:
         """Retire a typed partial turn without creating an answer."""
+        if self._verified_stop_required:
+            self._observe_voice("", is_final=True)
+            return
         with self._terminal_effect_lock:
             if self._stopping:
                 return
@@ -1837,6 +1884,9 @@ class VoiceRuntime:
     ) -> None:
         with self._terminal_effect_lock:
             if self._stopping:
+                return
+            if self._verified_stop_required:
+                self._observe_voice(text)
                 return
             input_cursor = (
                 self._latest_input_arrival_generation(), self.supervisor.input_epoch
@@ -1936,6 +1986,7 @@ class VoiceRuntime:
             acoustic=result.acoustic,
             revision=result.revision,
             _audio_admission=True,
+            input_cause=result.input_cause,
         )
 
     def _on_final(
@@ -1948,24 +1999,43 @@ class VoiceRuntime:
         acoustic: AcousticLineage | None = None,
         revision: int = 0,
         _audio_admission: bool = False,
+        input_cause: SourceCause | None = None,
     ) -> None:
         final_at = time.perf_counter()
         with self._terminal_effect_lock:
             if self._stopping:
                 return
-            if not self._acoustic_revisions.final_input_is_current(
-                acoustic,
-                (self._latest_input_arrival_generation(), self.supervisor.input_epoch),
-            ):
-                return
-            if not self._acoustic_revisions.accept(
-                acoustic, revision, final=True
-            ):
-                log.debug(
-                    "dropping stale/duplicate acoustic final: revision=%d",
-                    revision,
-                )
-                return
+            if self._verified_stop_required:
+                if type(text) is not str or not normalize_text(text):
+                    self._observe_voice(text if type(text) is str else "", is_final=True)
+                    return
+                if _audio_admission and (acoustic is None or exact_control_class(text) == ("stop", "")):
+                    self._observe_voice(text, is_final=True)
+                    return
+                if not _audio_admission and exact_control_class(text) == ("stop", ""):
+                    self._input_causes.reserve_explicit()
+                    self._apply_mapped_command("stop", acoustic=acoustic, revision=revision, acknowledge=False)
+                    return
+                if input_cause is None and not _audio_admission:
+                    input_cause = self._input_causes.reserve_explicit()
+                if (self._input_causes.context_cell.value.epoch != self.supervisor.input_epoch
+                    or not self._input_causes.can_admit(input_cause)
+                    or not self._acoustic_revisions.can_accept(acoustic, revision, final=True)):
+                    return
+            else:
+                if not self._acoustic_revisions.final_input_is_current(
+                    acoustic,
+                    (self._latest_input_arrival_generation(), self.supervisor.input_epoch),
+                ):
+                    return
+                if not self._acoustic_revisions.accept(
+                    acoustic, revision, final=True
+                ):
+                    log.debug(
+                        "dropping stale/duplicate acoustic final: revision=%d",
+                        revision,
+                    )
+                    return
             if owner_rejected:
                 # Sherpa's loudness-rescue path intentionally admits REJECTED
                 # identity for ordinary unverified usability. Preserve that
@@ -2036,6 +2106,11 @@ class VoiceRuntime:
                     priority=70,
                 ))
                 return
+            if self._verified_stop_required:
+                if (not self._acoustic_revisions.can_accept(acoustic, revision, final=True)
+                    or not self._input_causes.admit(input_cause)
+                    or not self._acoustic_revisions.accept(acoustic, revision, final=True)):
+                    return
             self._clear_partial_fence()
             self.supervisor.cancel_pending_aux_tts()
             input_generation = self._new_input_generation()
@@ -2780,6 +2855,7 @@ class VoiceRuntime:
         self._on_barge_in(
             acoustic=result.acoustic,
             revision=result.revision,
+            input_cause=result.input_cause,
         )
 
     def _on_barge_in(
@@ -2787,6 +2863,7 @@ class VoiceRuntime:
         *,
         acoustic: AcousticLineage | None = None,
         revision: int = 0,
+        input_cause: SourceCause | None = None,
     ) -> None:
         # User spoke over the assistant: cancel in-flight work, then cut playback.
         # Cancellation MUST be set before stop_speaking() returns so the
@@ -2798,6 +2875,11 @@ class VoiceRuntime:
         # so it is safe to run here on the audio thread before stop_speaking().
         with self._terminal_effect_lock:
             if self._stopping:
+                return
+            if self._verified_stop_required and (
+                self._input_causes.context_cell.value.epoch != self.supervisor.input_epoch
+                or not self._input_causes.can_barge(input_cause)
+            ):
                 return
             if not self._acoustic_revisions.accept(
                 acoustic, revision, final=False
@@ -2816,7 +2898,11 @@ class VoiceRuntime:
                 self._conversation_admission.invalidate()
             self.metrics.mark(BARGE_IN)
             self._watchdog.note_barge_in()
-            self.supervisor.cancel_all()
+            if self._verified_stop_required:
+                self._input_causes.admit(input_cause)
+                self.supervisor.cancel_all(continuation_cause=input_cause)
+            else:
+                self.supervisor.cancel_all()
             self._post_barge_response.arm(
                 self.supervisor.input_epoch,
                 acoustic=acoustic,
@@ -2840,15 +2926,56 @@ class VoiceRuntime:
             )
 
     def _on_command_result(self, result: CommandDetection) -> None:
+        if self._verified_stop_required:
+            self._observe_voice(result.text, is_final=True)
+            return
         self._on_command(
             result.text,
             acoustic=result.acoustic,
             revision=result.revision,
         )
 
+    def _on_verified_stop_result(self, result: VerifiedStopResult) -> bool:
+        if not self._verified_stop_required or type(result) is not VerifiedStopResult:
+            return False
+        try:
+            VerifiedStopResult.__post_init__(result)
+        except Exception:
+            return False
+        if (result.boundary is StopBoundaryKind.SOURCE_COMPLETE
+            and any(span.source is not AcousticSource.FILE_REPLAY for span in result.acoustic.spans)):
+            return False
+        from always_on_agent.stop_admission import complete_stop_vote
+        if not complete_stop_vote(result.raw_text, result.verifier_text):
+            return False
+        with self._terminal_effect_lock:
+            expected_rate = getattr(getattr(self.engine, "config", None), "sample_rate", 16000)
+            if (result.sample_rate != expected_rate or result.owned_samples > result.sample_rate * 120
+                or result.speaker_verification is OwnerVerification.REJECTED):
+                return False
+            if (result.speaker_verification is not OwnerVerification.VERIFIED
+                and any(self._resume.preview_self_echo(t) for t in (result.raw_text, result.verifier_text))):
+                return False
+            if (self._stopping or not self.supervisor.control_event_current({})
+                or self._input_causes.context_cell.value.epoch != self.supervisor.input_epoch
+                or not self._acoustic_revisions.can_accept(result.acoustic, result.revision, final=True)
+                or not self._input_causes.claim_stop(result.input_cause)):
+                return False
+            if not self._acoustic_revisions.accept(result.acoustic, result.revision, final=True):
+                return False
+            try:
+                self._apply_mapped_command("stop", acoustic=result.acoustic,
+                                           revision=result.revision, acknowledge=False, applied_reason="verified_stop")
+            except Exception:
+                self.metrics.mark("verified_stop_effect_failed")
+                return False
+            return True
+
     def _on_control_stop_result(self, result: CommandDetection) -> None:
         """Apply one engine-attested STOP without consulting command aliases."""
 
+        if self._verified_stop_required:
+            return
         if type(result) is not CommandDetection or type(result.text) is not str:
             return
         try:
@@ -2871,11 +2998,25 @@ class VoiceRuntime:
             )
 
     def _on_command(
+        self, keyword: str, *, acoustic: AcousticLineage | None = None, revision: int = 0,
+    ) -> None:
+        if self._verified_stop_required:
+            with self._terminal_effect_lock:
+                if self._stopping:
+                    return
+                cause = self._input_causes.reserve_explicit()
+                self._dispatch_command_in_scope(keyword, acoustic=acoustic,
+                                                revision=revision, input_cause=cause)
+            return
+        self._dispatch_command_in_scope(keyword, acoustic=acoustic, revision=revision)
+
+    def _dispatch_command_in_scope(
         self,
         keyword: str,
         *,
         acoustic: AcousticLineage | None = None,
         revision: int = 0,
+        input_cause: SourceCause | None = None,
     ) -> None:
         # Spotted control phrase: act immediately, bypassing analyzer + LLM.
         # Normalization and the stop-class fall back to the shared contract so
@@ -2883,7 +3024,8 @@ class VoiceRuntime:
         if self._stopping:
             return
         action = self._command_map.get(normalize_command(keyword))
-        if action is None and is_stop_command(keyword):
+        if action is None and (is_stop_command(keyword)
+                               or (self._verified_stop_required and exact_control_class(keyword) == ("stop", ""))):
             action = "stop"
         if action is None:
             # A KWS hit without a control mapping is ordinary user speech. Put
@@ -2893,6 +3035,7 @@ class VoiceRuntime:
                 keyword,
                 acoustic=acoustic,
                 revision=revision,
+                input_cause=input_cause,
             )
             return
         with self._terminal_effect_lock:
@@ -2910,6 +3053,7 @@ class VoiceRuntime:
                 action,
                 acoustic=acoustic,
                 revision=revision,
+                acknowledge=not self._verified_stop_required,
             )
 
     def _apply_mapped_command(
@@ -2918,6 +3062,8 @@ class VoiceRuntime:
         *,
         acoustic: AcousticLineage | None,
         revision: int,
+        acknowledge: bool = True,
+        applied_reason: str = "command_stop",
     ) -> None:
         """Apply one accepted command inside ``_terminal_effect_lock``.
 
@@ -2949,14 +3095,13 @@ class VoiceRuntime:
                     self._intents.cancel_all()
                 self._resume.note_cut()  # "stop" then "continue" resumes the reply
                 self._resume.note_playback_end()
-                self.bus.publish(
-                    AgentEvent.stop(
-                        "command",
-                        already_cancelled=True,
-                        acoustic=acoustic,
-                        revision=revision,
+                if acknowledge:
+                    self.bus.publish(
+                        AgentEvent.stop("command", already_cancelled=True,
+                                        acoustic=acoustic, revision=revision)
                     )
-                )
+                self.bus.publish(AgentEvent(EventKind.STOP_APPLIED,
+                                            {"reason": applied_reason}, priority=90))
         elif action == "confirm":
             with self._terminal_effect_lock:
                 if self._stopping:
@@ -3366,10 +3511,14 @@ class VoiceRuntime:
             # Stop also cancels pending fast-path actions (e.g. a running timer).
             if self._intents is not None:
                 self._intents.cancel_all()
+            self.bus.publish(AgentEvent(EventKind.STOP_APPLIED,
+                                        {"reason": "analyzer_stop"}, priority=90))
 
 
     # --- bus subscriber ---
     def _on_event(self, event: AgentEvent) -> None:
+        if event.kind in {EventKind.STT_OBSERVATION, EventKind.STOP_APPLIED}:
+            return
         if event.kind == EventKind.CONTROL_STOP and "observed_partial" in event.payload:
             # A stale observed revision must not even disarm an unrelated
             # post-barge/conversation grant while its STOP is being rejected.

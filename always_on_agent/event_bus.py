@@ -39,6 +39,8 @@ class EventMailboxPolicy:
 
 _EVENT_LANES: dict[EventKind, MailboxLane] = {
     EventKind.STT_PARTIAL: MailboxLane.DATA,
+    EventKind.STT_OBSERVATION: MailboxLane.DATA,
+    EventKind.STOP_APPLIED: MailboxLane.DATA,
     EventKind.AMBIENT_TRANSCRIPT: MailboxLane.DATA,
     EventKind.STT_FINAL: MailboxLane.CONTROL,
     EventKind.STT_ABORTED: MailboxLane.CONTROL,
@@ -113,6 +115,12 @@ def event_mailbox_policy(event: AgentEvent) -> EventMailboxPolicy:
     """
 
     lane = _EVENT_LANES[event.kind]
+    if event.kind == EventKind.STT_OBSERVATION:
+        # Observation never enters acoustic high-water/retirement or semantic
+        # control classification, even if its UI text happens to say STOP.
+        return EventMailboxPolicy(MailboxLane.DATA, coalesce_key=(EventKind.STT_OBSERVATION,))
+    if event.kind == EventKind.STOP_APPLIED:
+        return EventMailboxPolicy(MailboxLane.DATA)
     if event.kind == EventKind.STT_PARTIAL:
         acoustic_key = _acoustic_key(event)
         revision = _event_revision(event)
@@ -652,7 +660,11 @@ class EventBus:
         max_events: int = _MAX_EVENTS,
         control_reserve: int = _CONTROL_RESERVE,
         max_output_bypass: int = _MAX_OUTPUT_BYPASS,
+        verified_stop_required: bool = False,
     ):
+        if type(verified_stop_required) is not bool:
+            raise TypeError("verified_stop_required must be boolean")
+        self._verified_stop_required = verified_stop_required
         self._queue = _BoundedEventMailbox(
             max_events=max_events,
             control_reserve=control_reserve,
@@ -671,6 +683,18 @@ class EventBus:
         self._handlers.append(handler)
 
     def publish(self, event: AgentEvent) -> bool:
+        if self._verified_stop_required:
+            text = event.payload.get("text", "")
+            if event.kind in {EventKind.STT_PARTIAL, EventKind.STT_FINAL, EventKind.STT_ABORTED} and type(text) is not str:
+                return False
+            stop_final = False
+            if event.kind == EventKind.STT_FINAL:
+                from .speech_analyzer import exact_control_class
+                stop_final = exact_control_class(text) == ("stop", "")
+            if event.kind in {EventKind.STT_PARTIAL, EventKind.STT_ABORTED} or stop_final:
+                if type(text) is not str:
+                    return False
+                event = AgentEvent.observation(text, is_final=event.kind != EventKind.STT_PARTIAL)
         admission = self._queue.put(
             event,
             next(self._counter),

@@ -1865,3 +1865,17 @@ No callback/model/effect occurs under registry lock. Old queued contexts are
 not retagged; newer explicit reservation waits and remains admissible afterward.
 New source/linearization cases bring the foundation gate to48passed0.76s,
 Ruff/whitespace clean. Earlier45 is the pre-follow-up software receipt.
+
+
+## 2026-10-29 — ADR-0262 shared complete STOP grammar checkpoint
+
+Valid until: strict STOP grammar/source ownership or combined qualification changes — then treat as history.
+
+Shared pure grammar and TTS-alias ambiguity helpers passed36 public-string fake
+tests in0.26s. Original complete class can only be vetoed by a distinct complete
+vote, never created by token loss/rewrite or speaker identity. Existing semantic
+aliases are reused; malformed Unicode/context fail closed. Peer static GO.
+No native/model/audio-device/profile activation. Collector, warmed lease ports
+and worker are separately integrating; this checkpoint deliberately imports no
+product wiring into Runtime/Sherpa. Parent owns final combined/effect/native
+recording qualification and the later live decision.

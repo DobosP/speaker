@@ -75,6 +75,10 @@ def test_evaluator_provenance_includes_streaming_decode_sources() -> None:
         "core/engines/_qwen_assets.py", "core/engines/_sense_voice.py",
         "core/engines/_verified_stop.py", "core/engines/_sherpa_verified_stop.py",
     } <= set(default_files)
+    assert set(evaluate._LAZY_VERIFIED_STOP_AUDIT_FILES) <= set(default_files)
+    assert set(evaluate._EAGER_EVALUATOR_SOURCE_FILES) < set(default_files)
+    assert "always_on_agent/input_causes.py" in evaluate._EAGER_EVALUATOR_SOURCE_FILES
+    assert set(evaluate._LAZY_VERIFIED_STOP_AUDIT_FILES).isdisjoint(evaluate._EAGER_EVALUATOR_SOURCE_FILES)
     shadow_files = evaluate._evaluator_source_files(logical_turn_shadow=True)
     async_files = evaluate._evaluator_source_files(
         logical_turn_shadow=True,

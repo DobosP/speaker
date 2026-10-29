@@ -2042,3 +2042,20 @@ Actual replacement is asserted and included in the report;68 focused transport/
 effects/runner fakes pass2.66s and independent methodology review is GO.
 No model, corpus, beam, threshold or live audio behavior changed to repair this
 measurement setup. Full/recorded qualification remains pending.
+
+
+## 2026-10-30 — full logic gate metadata and log sandbox correction
+
+Valid until: evaluator inventories/profile names or CI environment change — then treat as history.
+
+Full CI-shaped isolated readonly-source/private-tmp run on a0c96d9:13369passed,
+40skipped,5failed,9warnings290.66s. Failure causes were eager-vs-audit inventory
+semantics, new optional profile enumeration and console log directory on the
+readonly source mount. The full40-file audit remains unchanged; a separate
+35-file eager subset preserves exact clean import checks. AMI66audit/61eager
+and Microsoft full policy audit are protected by per-policy mutation tests.
+An auto-review rejection prevented removal of policy audit entries; the safe
+split retains all hashes. Root58 tests and peer153/2deselected pass. Existing
+SPEAKER_RUN_LOG_DIR points console test logs to namespace-local/tmp for rerun.
+All initial full-gate output/receipt retained; no model or control-policy tuning
+followed these metadata/environment findings.

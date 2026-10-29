@@ -212,3 +212,23 @@ session asserts object replacement while model identities remain unchanged;
 source reports explicitly attest fresh_primary_stream_per_case. Focused
 transport/effects/runner68tests pass2.66s; independent methodology review GO.
 Native comparison must be rerun from its amended prospective source packet.
+
+## Full logic inventory and isolated logging follow-up
+
+The first full CI-shaped gate on a0c96d9 completed13369passes/40skips/9inherited
+warnings and five failures in290.66s. Four were metadata fixtures: one optional
+profile-name enumeration and three eager-import/audit inventory checks. The
+remaining console smoke tried its normal production log directory inside a
+read-only source mount; the next isolated gate uses the existing
+SPEAKER_RUN_LOG_DIR=/tmp override for that owned test output.
+
+The full generic audit inventory remains40files, including all five lazy
+verified-STOP policy modules. A separate declared exact eager subset35 lets
+clean-import equality remain strict without falsely claiming lazy execution.
+AMI similarly retains66fully bound audit files and61exact eager imports;
+Microsoft retains the policy files in its full audit set. Mutation regressions
+prove each lazy policy file still changes the audit digest. An automatic
+approval rejection of removal was followed by this stronger coverage-preserving
+split; no removal/bypass occurred. Corrective gates passed58tests and153tests
+(with2installed-native probes deliberately deselected), respectively. No voice
+policy, model, decoder parameter or threshold changed in these corrections.

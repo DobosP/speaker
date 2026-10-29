@@ -430,7 +430,7 @@ def test_fake_run_preserves_generic_report_and_scores_overlap_min_order(
     )
     assert report["execution"] == {
         "closure_sha256": subject._closure_sha256(),
-        "source_files": 60,
+        "source_files": 66,
     }
     assert "brief answer host phrase" not in json.dumps(report, sort_keys=True)
 
@@ -1041,8 +1041,33 @@ print(json.dumps(files))
         env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
     )
     assert completed.returncode == 0, completed.stderr.decode("utf-8")
-    assert json.loads(completed.stdout) == list(subject._SOURCE_FILES)
-    assert len(subject._SOURCE_FILES) == 60
+    assert json.loads(completed.stdout) == list(subject._EAGER_SOURCE_FILES)
+    assert "always_on_agent/input_causes.py" in subject._EAGER_SOURCE_FILES
+    assert len(subject._EAGER_SOURCE_FILES) == 61
+    assert len(subject._SOURCE_FILES) == 66
+    assert set(subject._EAGER_SOURCE_FILES) < set(subject._SOURCE_FILES)
+    assert set(subject._SOURCE_FILES) - set(subject._EAGER_SOURCE_FILES) == {
+        "always_on_agent/stop_admission.py",
+        "core/engines/_qwen_assets.py",
+        "core/engines/_sense_voice.py",
+        "core/engines/_sherpa_verified_stop.py",
+        "core/engines/_verified_stop.py",
+    }
+
+
+def test_lazy_stop_policy_bytes_remain_bound_in_full_audit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for relative in subject._SOURCE_FILES:
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"public source fixture")
+    monkeypatch.setattr(subject, "__file__", str(tmp_path / "tools/ami_natural_turn_capture_replay_eval.py"))
+    for relative in set(subject._SOURCE_FILES) - set(subject._EAGER_SOURCE_FILES):
+        before = subject._closure_sha256()
+        path = tmp_path / relative
+        path.write_bytes(path.read_bytes() + b" changed policy")
+        assert subject._closure_sha256() != before
 
 
 class _SpawnGapProcess:

@@ -131,6 +131,8 @@ class SherpaVerifiedStopSource:
         self._idle = deque()
         self._idle_samples = 0
         self._ordinary = None
+        self._input_context = None
+        self._input_hold = False
         self._quiet = 0
         self._last = None
         self._rate = int(engine.config.sample_rate)
@@ -257,8 +259,48 @@ class SherpaVerifiedStopSource:
         except Exception:
             return False
 
-    def _observe_cause(self, frame, start, end):
+    def _prepare_input_context(self, frame):
+        context = self.input_cell.value
+        changed = self._input_context is not None and context is not self._input_context
+        self._input_context = context
+        cause = self.current_cause
+        preserved = cause is not None and self._observer.is_live(cause)
+        stale_idle = bool(self._idle and any(part[0].reader_context is not context for part in self._idle))
+        if not preserved and (changed or stale_idle):
+            self._idle.clear(); self._idle_samples = self._quiet = 0
+            self._collector.reset()
+            self._input_hold = self._input_hold or cause is not None
+        fresh = frame.reader_context is context or preserved
+        if not fresh and frame.voiced:
+            # The old reader's continued physical burst cannot become a new
+            # input merely because its next frame was captured after explicit C.
+            self._input_hold = True
+            self._idle.clear(); self._idle_samples = self._quiet = 0
+        return fresh
+
+    def _keep_cause_idle(self, frame, start, end):
+        self._idle.append((frame,start,end)); self._idle_samples += frame.asr_pcm.size
+        while (self._idle_samples > max(self._config.preroll_samples, frame.asr_pcm.size)
+               or len(self._idle)>self._config.max_preroll_frames):
+            old, _, _ = self._idle.popleft(); self._idle_samples -= old.asr_pcm.size
+
+    def _observe_cause(self, frame, start, end, *, fresh=True):
         # Registration is outside every helper/model/generation lock.
+        if self._input_hold:
+            with self._lock:
+                if self._ordinary is not None:self._ordinary[2] = end
+            if frame.voiced:
+                self._quiet = 0
+                self._idle.clear(); self._idle_samples = 0
+            else:
+                self._quiet += 1
+                if fresh:self._keep_cause_idle(frame,start,end)
+                if self._quiet >= 3:
+                    with self._lock:self._ordinary = None
+                    self._input_hold = False
+            return
+        if not fresh:
+            return
         if self._ordinary is None:
             if not frame.voiced:
                 self._idle.append((frame, start, end)); self._idle_samples += frame.asr_pcm.size
@@ -269,7 +311,8 @@ class SherpaVerifiedStopSource:
             first, first_at, _ = self._idle[0] if self._idle else (frame,start,end)
             cause = self._observer.register_audio(self._channel, first.reader_context, first.sequence)
             if type(cause) is not SourceCause or not self._origin_current(first.origin, cause):
-                self._idle.clear(); self._idle_samples = 0
+                self._idle.clear(); self._idle_samples = self._quiet = 0
+                self._input_hold = True
                 return
             interval = [cause, first_at, end, start]
             with self._lock:
@@ -347,7 +390,8 @@ class SherpaVerifiedStopSource:
                 self._source_token, self._domain_token, origin, voiced, origin_token=self._origin_token)
             start = float(captured.captured_started_at)
             end = start + (captured.source_sample_end-captured.source_sample_start)/captured.sample_rate_hz
-            self._observe_cause(frame,start,end)
+            fresh = self._prepare_input_context(frame)
+            self._observe_cause(frame,start,end,fresh=fresh)
             candidate = self._collector.observe(frame)
             if self._collector.snapshot()["uncertain"]:
                 self._health_once("verified_stop_source_unavailable")
@@ -387,6 +431,7 @@ class SherpaVerifiedStopSource:
             self._ordinary = None; self._intervals.clear()
         self._idle.clear(); self._idle_samples = self._quiet = 0
         self._last = self._source_key = self._domain_key = None
+        self._input_context = None; self._input_hold = False
         self._source_token, self._domain_token, self._origin_token = object(),object(),object()
 
     def request_close(self):

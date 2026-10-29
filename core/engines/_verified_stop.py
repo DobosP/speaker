@@ -223,6 +223,7 @@ class StopBurstCollector:
         self._last = None
         self._cause = None
         self._last_cause = None
+        self._input_context = None
         self._text = ""
         self._counts = Counter()
 
@@ -374,6 +375,18 @@ class StopBurstCollector:
             self.invalidate(); return None
         if self.config.allow_replay_source_complete and frame.origin is not AcousticSource.FILE_REPLAY:
             self.invalidate("invalid_source"); return None
+        context = self._observer.context_cell.value
+        changed = self._input_context is not None and context is not self._input_context
+        self._input_context = context
+        active_live = self._cause is not None and self._observer.is_live(self._cause)
+        stale_idle = bool(self._idle and any(f.reader_context is not context for f in self._idle))
+        if not active_live and (changed or stale_idle or frame.reader_context is not context):
+            # Input context is distinct from physical-source continuity. Drop
+            # old preroll without minting a channel/current-context substitute.
+            self.invalidate("cause_stale")
+            self._last = None
+            if frame.reader_context is not context:
+                return None
         previous = self._last
         broken = previous is not None and (
             frame.sequence != previous.sequence + 1 or frame.source_start != previous.source_end
@@ -512,6 +525,7 @@ class StopBurstCollector:
         self.invalidate("gap")
         if not self._uncertain:
             self._last = None
+            self._input_context = None
         return not self._uncertain
 
     def close(self):

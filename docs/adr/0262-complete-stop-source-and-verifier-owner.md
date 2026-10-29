@@ -178,3 +178,38 @@ now rejects the same forgery at construction. A later210pass/1failure exposed
 floating endpoint overlap in an adjacent-burst fixture; conservative half-open
 clock boundaries now abstain at the previous endpoint rather than alias causes.
 No acoustic/native/live qualification or default/profile activation is claimed.
+
+
+## Reader-context rollover correction (2026-10-30)
+
+A deterministic pre-native review found that idle preroll retained the preceding
+ReaderContext after STOP or explicit input replaced it. With fewer than800ms of
+new quiet, the next utterance's first voiced frame could attempt registration
+using stale quiet and be lost. A queued old-context voiced block could also fail
+registration and then incorrectly acquire a new cause on its following fresh
+frame, rebasing an ongoing physical burst after explicit input.
+
+The capture owner now observes context identity changes separately from source
+continuity. Idle old-context preroll is dropped in both the helper and collector;
+the first new ordinary voiced frame can register at its own original onset.
+STOP eligibility requires three new real quiet blocks; old/queued quiet cannot
+supply them. This never closes/reopens the physical source channel and never
+substitutes the processing-time context into a captured frame.
+
+An ongoing exact cause preserved across its own qualified barge-in remains the
+same cause with the same full PCM and stream. A revoked or unregistrable voiced
+burst remains held under its old cause (or no cause), through continued voiced
+frames, until three real quiet blocks end it. New explicit input winning during
+registration receives the same hold treatment. Ordinary old finals remain
+unadmittable; the subsequent separate burst can register using its own retained
+fresh reader coordinates. Pending verification still checks registry cause
+liveness; no model reload, ordinary final-stage retirement, input fence or new
+control authority is introduced.
+
+The new probes first reproduced **4 failures/25 passes in0.51s** on4c0269:
+three first-onset losses after0/1/2 fresh quiet blocks and one queued-voice
+rebase. Final affected nine-file fake gate: **226 passed in2.07s**, including
+source-level stale quiet rejection, same-cause own-barge full-PCM retention,
+revoked-continuation hold and registration-time explicit-input race recovery.
+Scoped Ruff/whitespace/docs checks pass. Product/native qualification remains
+pending and no recording inference or live/device test ran in this correction.

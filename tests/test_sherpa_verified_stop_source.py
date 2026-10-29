@@ -317,3 +317,90 @@ def test_uncertain_native_stream_health_is_latched_and_never_grants_authority():
         assert "PRIVATE" not in json.dumps(h.snapshot())+repr(h)
     finally:
         h.request_close();assert h._worker.wait_closed(1)
+
+
+@pytest.mark.parametrize("new_quiet",[0,1,2])
+def test_idle_input_epoch_rollover_keeps_first_new_ordinary_onset_without_old_preroll(new_quiet):
+    r,e,h,v,voter,votes=setup()
+    try:
+        for n in range(3):feed(r,e,h,n)
+        old_channel=h._channel
+        assert r.advance_epoch(1)
+        for n in range(3,3+new_quiet):feed(r,e,h,n)
+        first=3+new_quiet
+        cause=feed(r,e,h,first,voiced=True)
+        assert cause is not None
+        assert h.cause_for_speech(1+first/10) is cause
+        assert h._channel is old_channel
+        assert h._collector.active_cause is None  # STOP needs3 new real quiet blocks.
+        assert voter.calls==[] and votes==[]
+    finally:close(h)
+
+
+def test_preserved_own_barge_input_epoch_keeps_exact_ongoing_source_and_pcm():
+    r,e,h,v,voter,votes=setup()
+    try:
+        for n in range(3):feed(r,e,h,n)
+        cause=feed(r,e,h,3,voiced=True);old_channel=h._channel
+        assert r.advance_epoch(1,preserve_cause=cause)
+        assert feed(r,e,h,4,voiced=True) is cause
+        assert h._collector.active_cause is cause and h._decoder.created==1
+        for n in (5,6,7):feed(r,e,h,n)
+        assert h.wait_idle(1) and len(votes)==1
+        assert votes[0].candidate.cause is cause and voter.calls[0][0].size==8*1600
+        assert h._channel is old_channel
+    finally:close(h)
+
+
+def test_explicit_input_revokes_ongoing_burst_without_retagging_its_voiced_continuation():
+    r,e,h,v,voter,votes=setup()
+    try:
+        for n in range(3):feed(r,e,h,n)
+        old=feed(r,e,h,3,voiced=True);old_channel=h._channel
+        explicit=r.reserve_explicit()
+        assert feed(r,e,h,4,voiced=True) is old
+        assert feed(r,e,h,5,voiced=True) is old
+        assert h.cause_for_speech(1.45) is old and not r.admit(old)
+        assert set(r._entries)=={explicit} and voter.calls==[] and votes==[]
+        for n in (6,7,8):feed(r,e,h,n)
+        fresh=feed(r,e,h,9,voiced=True)
+        assert fresh is not None and fresh is not old
+        assert h._collector.active_cause is fresh and h._channel is old_channel
+        for n in (10,11,12):feed(r,e,h,n)
+        assert h.wait_idle(1) and len(votes)==1 and votes[0].candidate.cause is fresh
+    finally:close(h)
+
+
+def test_queued_old_reader_voice_cannot_rebase_to_new_context_mid_burst():
+    r,e,h,v,voter,votes=setup()
+    try:
+        for n in range(3):feed(r,e,h,n)
+        queued=block(r,e,3,voiced=True)
+        explicit=r.reserve_explicit()
+        assert h.observe(*queued) is None
+        assert feed(r,e,h,4,voiced=True) is None
+        assert set(r._entries)=={explicit} and h.current_cause is None
+        assert h.cause_for_speech(1.4) is None and voter.calls==[] and votes==[]
+        for n in (5,6,7):feed(r,e,h,n)
+        fresh=feed(r,e,h,8,voiced=True)
+        assert fresh is not None and h.cause_for_speech(1.8) is fresh
+        assert h._collector.active_cause is fresh
+    finally:close(h)
+
+
+def test_explicit_input_winning_registration_cannot_rebase_next_voiced_frame(monkeypatch):
+    r,e,h,v,voter,votes=setup()
+    try:
+        for n in range(3):feed(r,e,h,n)
+        original=r._register_audio;reservations=[]
+        def race(channel,context,sequence):
+            if not reservations:reservations.append(r.reserve_explicit())
+            return original(channel,context,sequence)
+        monkeypatch.setattr(r,"_register_audio",race)
+        assert feed(r,e,h,3,voiced=True) is None
+        assert feed(r,e,h,4,voiced=True) is None
+        assert set(r._entries)==set(reservations) and voter.calls==[]
+        for n in (5,6,7):feed(r,e,h,n)
+        fresh=feed(r,e,h,8,voiced=True)
+        assert fresh is not None and h.cause_for_speech(1.8) is fresh
+    finally:close(h)

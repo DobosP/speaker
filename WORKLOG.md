@@ -1975,3 +1975,20 @@ bench fixtures have the real concurrent EventBus and precise endpoint/worker
 cleanup. Native labels never become decoder hints; public played-output text is
 separate simulated output context only. Recording cohorts and repeats stay
 separate; old prototype/model-only packets remain immutable research history.
+## 2026-10-30 — ADR-0262 reader-context rollover correction
+
+Valid until: helper/collector reader-context or input registry contracts change — then treat as history.
+
+Pre-native deterministic probes on4c0269 reproduced4 failures/25 passes0.51s:
+stale idle preroll lost first ordinary speech after0/1/2 new quiet blocks, and
+queued old voice could rebase its continuation after explicit input. The helper
+and collector now discard revoked idle preroll without rotating the source
+channel, preserve exact live own-barge causes/full PCM, and hold revoked or
+unregistrable voiced continuation until a real quiet3 boundary. New ordinary
+onset remains usable while STOP still needs3 fresh real quiet blocks. A race
+where explicit input wins inside register_audio is covered separately.
+
+Final affected nine-file fake gate226passed2.07s, scoped Ruff/docs/whitespace
+pass. This is a targeted source-causality correction with no model reload,
+recording inference, runtime effects, audio device or live validation. Parent
+owns the amended integration/source freeze before any native qualification.

@@ -528,3 +528,38 @@ def test_origin_swap_without_explicit_stable_source_envelope_invalidates_burst()
     assert collector.observe(frame(registry,1,voiced=True,origin=object())) is None
     assert decoder.retired==1 and collector.active_cause is None
     assert collector.close_on_owner()
+
+
+@pytest.mark.parametrize("fresh_quiet",[0,1,2])
+def test_input_context_rollover_cannot_reuse_old_quiet_as_control_boundary(fresh_quiet):
+    registry,channel,decoder,collector=setup()
+    for n in range(3):collector.observe(frame(registry,n))
+    assert registry.advance_epoch(1)
+    for n in range(3,3+fresh_quiet):collector.observe(frame(registry,n))
+    assert collector.observe(frame(registry,3+fresh_quiet,voiced=True)) is None
+    assert collector.active_cause is None and decoder.created==0
+    assert collector.close_on_owner()
+
+
+def test_active_exact_cause_survives_own_barge_context_rollover_without_pcm_loss():
+    registry,channel,decoder,collector=setup(initial=True)
+    collector.observe(frame(registry,0,voiced=True));cause=collector.active_cause
+    assert registry.advance_epoch(1,preserve_cause=cause)
+    collector.observe(frame(registry,1,voiced=True))
+    for n in (2,3):assert collector.observe(frame(registry,n)) is None
+    result=collector.observe(frame(registry,4))
+    assert result is not None and result.cause is cause and result.asr_pcm.size==5*8
+    assert decoder.created==decoder.retired==1
+    assert collector.close_on_owner()
+
+
+def test_old_queued_quiet_never_counts_towards_new_context_boundary():
+    registry,channel,decoder,collector=setup()
+    for n in range(3):collector.observe(frame(registry,n))
+    old=registry.context_cell.value
+    assert registry.advance_epoch(1)
+    for n in (3,4):collector.observe(replace(frame(registry,n),reader_context=old))
+    collector.observe(frame(registry,5))
+    assert collector.observe(frame(registry,6,voiced=True)) is None
+    assert decoder.created==0 and collector.active_cause is None
+    assert collector.close_on_owner()

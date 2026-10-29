@@ -175,3 +175,22 @@ longer drops first new ordinary speech or lets old continued voice acquire a
 new cause. The integrated ten-file source/controller/measurement gate now passes
 265tests in5.18s, including exact own-barge preservation and source revocation.
 No native recording inference or live test preceded these amendments.
+
+## Native setup attestation correction
+
+The first isolated grid on52cb521 stopped in the first Mic6 cell before the
+recording replay loop. Model construction/warm completed under the monitored
+CPU envelope; the benchmark then read the online provider-config property from
+the offline SenseVoice configuration. Sherpa1.13.3 exposes these differently:
+online `model_config.provider_config.provider`, offline `model_config.provider`.
+A no-text localization run confirmed that exact AttributeError call site.
+The verifier attestation now reads the actual offline field, retaining CPU2
+validation. A regression uses the installed C++ model-configuration types
+without loading any weights; the runner gate passes47tests in0.85s.
+
+The failed grid and localization both exited/reaped, with zero affinity
+violations/unknown samples, peak sampled process-tree RSS below1.71GB and
+maximum sample gaps below38ms. They supply setup evidence only, not recognition
+results. The failed packet and original prospective envelope remain history.
+The revised source and input packet must be frozen again before recorded
+qualification; no decoder/model/corpus/control threshold changed for this fix.

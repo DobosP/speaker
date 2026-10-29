@@ -517,7 +517,7 @@ def attest_native_config(session, cfg):
         raise QualificationError('native_streaming_recipe_mismatch')
     def sense_check(model):
         value = model.config.model_config
-        if value.provider_config.provider != 'cpu' or value.num_threads != 2:
+        if value.provider != 'cpu' or value.num_threads != 2:
             raise QualificationError('native_voter_recipe_mismatch')
         return True
     def qwen_check(model):

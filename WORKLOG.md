@@ -2007,3 +2007,21 @@ copies, new thresholds, activation or decoder parameters followed. Independent
 static review GO;46 runner fakes pass. The combined10-file source/controller/
 publication/recording-tool matrix passed265 in5.18s after rollover integration.
 No native or physical audio test ran before the amended prospective freeze.
+
+
+## 2026-10-30 — first isolated native setup refusal
+
+Valid until: benchmark configuration API/inputs change — then treat as history.
+
+Prospective input packet28c3ffbbb94bca1568a8397e560520146f722429794506f4b8852251f8ec4f59
+bound source52cb521 and unchanged two profiles/four corpora/scorer/runtime
+binaries. effects-01 halted at its first cell; remaining cells are explicitly
+not_run. No recording replay began: attestation used the online provider field
+on SenseVoice's offline config. External fixed no-text localization confirmed
+AttributeError in sense_check. Readback fixed to OfflineModelConfig.provider;
+OnlineModelConfig keeps provider_config.provider.47 runner/config-ABI checks
+pass0.85s; two earlier fixture constructor attempts failed before using the
+actual C++ model-config constructor signatures. Runtime parameters/data/
+thresholds remain unchanged. Setup children rc1/2 were reaped; sampled tree
+peaks1702670336/1703473152bytes, zero affinity failures/unknown roots. These
+failed setup packets are retained and are not scored recording experiments.

@@ -331,7 +331,7 @@ def test_native_readback_rejects_changed_streaming_and_voter_threads():
     cfg = NS(asr_decoding_method='modified_beam_search', asr_max_active_paths=4)
     model = NS(provider_config=NS(provider='cpu'), num_threads=2)
     stream = NS(config=NS(model_config=model, decoding_method='modified_beam_search', max_active_paths=4))
-    sense = NS(config=NS(model_config=NS(provider_config=NS(provider='cpu'), num_threads=2)))
+    sense = NS(config=NS(model_config=NS(provider='cpu', num_threads=2)))
     qwen = NS(_loaded=True, _failed=False, threads=2)
     class Lease:
         def __init__(self, native): self.native = native
@@ -447,7 +447,7 @@ def test_run_child_explicit_warm_precedes_native_attestation_and_replay(tmp_path
     identity = {'head': 'a' * 40, 'sha256': 'b' * 64, 'harness_sha256': 'c' * 64}
     cfg = NS(asr_decoding_method='modified_beam_search', asr_max_active_paths=4)
     qwen = NS(_loaded=False, _failed=False, threads=2)
-    sense = NS(config=NS(model_config=NS(provider_config=NS(provider='cpu'), num_threads=2)))
+    sense = NS(config=NS(model_config=NS(provider='cpu', num_threads=2)))
     class Lease:
         def __init__(self, model): self.model = model
         def run(self, operation):
@@ -594,3 +594,29 @@ def test_asset_binding_hash_includes_model_hardlink_count(tmp_path, monkeypatch)
     assert before['hardlinked_files'] == 0 and after['hardlinked_files'] == 1
     assert after['maximum_hardlink_count'] == 2
     assert bench.asset_binding(cfg) == after
+
+
+def test_attestation_reads_actual_installed_online_and_offline_config_ABIs_without_models():
+    from types import SimpleNamespace as NS
+    sherpa = pytest.importorskip('sherpa_onnx.lib._sherpa_onnx')
+    online = NS(model_config=sherpa.OnlineModelConfig(tokens="",num_threads=2),
+        decoding_method='modified_beam_search',max_active_paths=4)
+    online.model_config.provider_config.provider = 'cpu'
+    online.model_config.num_threads = 2
+    online.decoding_method = 'modified_beam_search'
+    online.max_active_paths = 4
+    offline = NS(model_config=sherpa.OfflineModelConfig(tokens="",num_threads=2,provider="cpu"))
+    offline.model_config.provider = 'cpu'
+    offline.model_config.num_threads = 2
+    class Lease:
+        def __init__(self,native): self.native=native
+        def run(self,operation): return operation(self.native)
+    engine = NS(_recognizer=NS(config=online),
+        _final_verifier=NS(_endpoint_lease=Lease(NS(config=offline))),
+        _final_recognizer=NS(_endpoint_lease=Lease(NS(_loaded=True,_failed=False,threads=2))))
+    cfg = NS(asr_decoding_method='modified_beam_search',asr_max_active_paths=4)
+    receipt = bench.attest_native_config(NS(engine=engine),cfg)
+    assert receipt['SenseVoice_CPU_two_threads_readback'] is True
+    offline.model_config.provider = 'cuda'
+    with pytest.raises(bench.QualificationError,match='native_voter_recipe_mismatch'):
+        bench.attest_native_config(NS(engine=engine),cfg)

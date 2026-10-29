@@ -132,6 +132,25 @@ def check_sherpa_models(
     for key in required_paths:
         require(key)
 
+    stop_mode = sherpa.get("asr_stop_confirmation", "")
+    if stop_mode:
+        if (stop_mode != "complete_source_v1" or sherpa.get("provider") != "cpu"
+            or type(sherpa.get("asr_num_threads")) is not int or sherpa.get("asr_num_threads") != 2
+            or sherpa.get("asr_decoding_method") != "modified_beam_search"
+            or type(sherpa.get("asr_max_active_paths")) is not int or sherpa.get("asr_max_active_paths") != 4
+            or sherpa.get("asr_hotwords")
+            or sherpa.get("asr_final_backend") != "qwen_cpu"
+            or sherpa.get("asr_final_verifier_backend") != "sense_voice"):
+            problems.append("verified STOP CPU recipe is inconsistent")
+        require("vad_model", label="verified STOP VAD")
+        try:
+            from .engines._qwen_assets import validate_giga_streaming_paths, validate_sense_voice
+            validate_giga_streaming_paths({role: sherpa.get("asr_" + role, "")
+                                          for role in ("encoder", "decoder", "joiner", "tokens")})
+            validate_sense_voice(sherpa.get("asr_final_verifier_model", ""))
+        except (ImportError, OSError, RuntimeError, ValueError):
+            problems.append("verified STOP model tuple is unavailable or incompatible")
+
     # Contextual biasing is selected by the phrase list, not by an inert vocab
     # path. sherpa-onnx otherwise defaults to cjkchar and silently mis-encodes
     # English BPE phrases, so active context must be explicit and complete.
@@ -311,7 +330,7 @@ def check_sherpa_models(
     # Punctuation and keyword spotting are also constructed eagerly.  A partial
     # KWS group is not a degraded optional path once its encoder selects it.
     require_if_configured("punct_model")
-    if include_kws and sherpa.get("kws_encoder", ""):
+    if include_kws and stop_mode != "complete_source_v1" and sherpa.get("kws_encoder", ""):
         for key in (
             "kws_tokens", "kws_encoder", "kws_decoder", "kws_joiner",
             "kws_keywords_file",

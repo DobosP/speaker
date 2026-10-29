@@ -1,0 +1,159 @@
+# ADR-0258: Add an explicit CPU profile with complete-source STOP verification
+
+Date: 2026-10-29
+Status: proposed integration; recording effects and full gate pending
+
+## Context
+
+The current narrow streaming model misses the three STOP commands in the two
+old recording cohorts. Its transient hypotheses can also make ordinary longer
+speech look like STOP. Merely changing weights or beam width improves some
+recognition while introducing different false controls. Counts alone conceal
+those newly introduced false cases. The owner requires CPU-only operation and
+recording qualification before any live microphone test.
+
+ADR-0259 fixes already-known self-echo partial admission. ADR-0260 binds legacy
+partial STOP to its own input observation rather than a previous ordinary final.
+Neither repair turns a partial hypothesis into proof that a complete command
+ended. ADR-0261 defines separate causal observation, admission and actuation;
+ADR-0262 owns the complete-source collector and shared warmed-verifier worker.
+
+## Decision
+
+Add a separately named `qwen-sensevoice-cpu-v2` profile. Keep all existing
+profile bodies and hashes, selected/default settings, enrollment and unrelated
+local overlay keys. Installation only adds the optional profile; selecting it
+is a separate explicit session choice. No old profile silently acquires a new
+model or control meaning.
+
+The new recipe pins the matching ALL-INT8 encoder, decoder, joiner and tokens
+from the LibriSpeech+GigaSpeech English Zipformer export dated2023-06-21, fixed
+CPU provider, two requested ASR threads, modified beam search and four active
+paths. These are broader older weights, not a new2026 model launch. Verify all
+four sizes and SHA-256 hashes before entering native construction. No hotwords,
+recording references or command-biased decoding are allowed in this recipe.
+The fixed model uses16kHz spectral features; a different capture/AEC/enrollment
+rate remains unchanged and is passed honestly to waveform acceptance.
+
+Preserve the existing Qwen primary plus independent SenseVoice final selector
+and the0.5s ordinary final minimum. Controls have a separate lane: an original
+complete streaming rendering must already be a canonical semantic STOP, and
+SenseVoice must independently return a complete STOP over exactly the same
+full owned PCM. The second recognizer may only veto; it cannot create STOP
+from ordinary text, a selected Qwen correction, a repaired prefix or an empty
+stream. The shared Unicode-preserving grammar refuses text whose extra words,
+numbers or symbols would disappear in controller normalization.
+
+In this explicit mode, all raw voice partials are nonsemantic observations.
+They do not advance acoustic policy high-water, reserve/admit an input, cancel
+work, clear conversational grants or drive the intent analyzer. Unconfirmed
+STOP finals, voice KWS/command callbacks and short STOP word-cut/confirm/tail
+shortcuts likewise cannot apply control. A STOP proposal never enters the
+ordinary bounded ASR queue and cannot evict an earlier ordinary final. Qualified
+ordinary talk-over and explicit local text/manual controls retain their paths.
+
+Use one physical-source observation channel shared by ordinary ASR and control.
+The native reader snapshots an immutable causal context before its blocking
+read, without acquiring the runtime's effect lock or invoking a callback.
+The capture owner registers a burst using its earliest retained real frame;
+newer unadmitted audio withholds older STOP proposals but cannot cancel or
+retire older ordinary ASR. Numeric final-generation promotion does not replace
+a newer source cause. Explicit new input, source/epoch resets and eviction
+revoke old causes. Only the synchronous runtime claim may apply cancellation,
+with the claim and terminal effects serialized together. An applied STOP trace
+is observational data, so delayed trace delivery cannot invalidate newer work.
+
+The live producer keeps full contiguous real intent PCM separately from the
+NS-on floor/speaker PCM. It never borrows the deliberately cropped, folded or
+zero-flushed word-cut suffix. Its extra CONTROL stream uses the existing online
+model and its exact capture-thread owner. A small independent VAD state is
+needed because the legacy branch-owned VAD is not advanced uniformly at this
+earlier full-source tap; it does not change the existing primary VAD's state.
+Gaps, domain changes, trimming, overflow, incomplete decode budgets and
+uncertain native stream lifecycle fail closed. No synthetic flush or live EOF
+is completion authority.
+
+One bounded worker shares the already warmed SenseVoice lease. Cold, busy,
+retired, unavailable and failed voters abstain. The worker neither lazily loads
+a model nor retires ordinary ASR, spawns per command, retries an entered native
+call or makes a runtime input claim. An entered call retains its exact source
+and model ownership until native return; the latest pending proposal is bounded.
+
+At publication, retain source/capture/playback and domain checks, the original
+acoustic lineage/revision, NS-on floor and speaker gates. A rejected identity
+cannot become control through loudness rescue. Compare both recognizer
+renderings and all existing STOP aliases against captured and current/recent
+assistant speech. Ambiguity, an actual enrolled input filter, or configured
+mandatory playback speaker authority requires a current compatible finite
+speaker receipt at unchanged thresholds. The default input-filter flag alone
+does not require enrollment when no gate is enrolled; unambiguous novel speech
+remains usable without enrollment. Speaker identity never proves standalone
+intent and never grants the STOP transcript broader owner/action trust.
+
+FileReplay has a distinct explicit complete-file contract. Only its declared
+caller-owned PCM may enter the proof; its existing lexical transport tail is
+excluded from owned samples. Completion is `SOURCE_COMPLETE` with FILE_REPLAY
+lineage, never a native or physical end-of-utterance claim. The runtime refuses
+that boundary for live, remote or scripted acoustic spans. Diagnostic
+`evaluate_samples` remains callback/effect-free. FileReplay ordering and null
+output effects must be named honestly in any benchmark report.
+
+All inference and recordings remain machine-local, with no CUDA dependency or
+raw-audio upload. This preserves `docs/target_architecture.md` section9.7 and
+ADR-0097. No microphone, doctor, physical playback, mobile or other-OS test is
+implied by this change.
+
+## Qualification plan and current software checks
+
+Compare the old profile and explicit v2 on the same final integrated source,
+same original Mic6 and Owner37 recordings, fixed public semantic32 and existing
+synthetic stress61, two repeats, separately reported. Bind code, configuration,
+model assets, source PCM, scorer and resource envelope. Report recognized and
+actually applied STOP separately, false semantic STOP, ordinary preemption,
+missing/failed votes, computation latency and peak process-tree memory. Null
+output and a local blocked assistant capability isolate cancellation effects;
+they do not measure a real LLM, TTS first audio or DAC latency. Replay completion
+is not physical speech-end latency or acoustic echo validation.
+
+Initial root gates passed325/1skipped for legacy barge/confirm/KWS/final-worker/
+model/decode-owner paths,46 for profile/reader/media contracts, and140 for the
+combined source/warm grammar/profile/reader/fast-path matrix before the last
+feature-rate and speaker-publication refinements. Independent final review,
+full logic CI, exact-source effect benchmarks and real-frame completion
+diagnostics remain required before software/recording acceptance. Live open-
+speaker A/B remains a later owner session.
+
+## Integrated source-freeze checkpoint
+
+The strict recipe does not construct an unused KWS model. Prefix hits must not
+consume ordinary confirmation/mode utterances before complete ASR classification;
+other controls continue through their ordinary final paths. Explicit software
+command aliases remain available. Existing profiles retain their KWS behavior.
+The configured actually-enrolled speaker filter warms synchronously after capture
+domain resolution and refuses readiness if its compatible receipt is unavailable.
+No enrollment is required merely by the default input-filter flag. Publication
+rechecks newly enabled filtering/enrollment as well as TTS and captured authority.
+
+The integrated25-file targeted gate reached762passes/1skip with one failure: a
+source-inventory metadata fixture expected34files after six transitive producer
+sources were added. Its expectation now40 and explicit six-path inclusion
+regressions pass2/2. Root's subsequent strict-KWS/readiness slice passed238tests;
+independent publisher matrix passed20, and actual CONTROL-role/decode-budget
+tests4passed. All changed Python sources parse and scoped Ruff/whitespace/docs
+checks pass. Native recorded qualification and full logic CI remain pending.
+
+The native runner uses the actual concurrent controller bus for both profiles,
+with a deliberately blocked local capability and held null output. Warm startup
+phases are timed separately. A complete effect requires semantic STOP applied,
+original provider cancellation and a null-output cut; attempted callbacks and
+ordinary request preemption are separate. Per-repeat private outcome masks bind
+ordered sources so counts cannot conceal losing an old correct positive or
+introducing a different false case. Source/config/model/corpus/scorer metadata
+will be frozen prospectively, with both repeats retained and no best-run choice.
+
+A separate real-frame diagnostic uses the actual managed owner, source helper,
+Silero VAD and warm SenseVoice voter with simulated hardware metadata. It uses
+no Qwen/Runtime/output effects, invented initial quiet, caller EOF commitment or
+synthetic tail. The actual live CONTROL adapter deliberately never treats native
+endpoint/duration guesses as authority: completion is real VAD quiet3 only.
+A complete-file replay pass therefore cannot substitute for this diagnostic.

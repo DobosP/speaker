@@ -47,6 +47,7 @@ class DecodeStreamRole(str, Enum):
 
     PRIMARY = "primary"
     WORD_CUT = "word_cut"
+    CONTROL = "control"
 
 
 class DecodeOwnerState(str, Enum):
@@ -115,6 +116,7 @@ class DecodeOwnerSnapshot:
     decode_rotations: int
     processor_error_type: str
     cleanup_error_type: str
+    control_stream: Optional[DecodeStreamKey] = None
 
 
 @dataclass(slots=True)
@@ -461,6 +463,7 @@ class SherpaStreamingDecodeOwner:
                 self._decode_rotations,
                 self._processor_error_type,
                 self._cleanup_error_type,
+                self._active_by_role.get(DecodeStreamRole.CONTROL),
             )
         # The native session has its own lock. Never hold the owner lock while
         # acquiring it: owner operations intentionally call session first and
@@ -482,6 +485,7 @@ class SherpaStreamingDecodeOwner:
             decode_rotations=fields[11],
             processor_error_type=fields[12],
             cleanup_error_type=fields[13],
+            control_stream=fields[14],
         )
 
     def _run(self) -> None:

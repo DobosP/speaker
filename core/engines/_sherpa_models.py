@@ -201,6 +201,15 @@ def build_recognizer(c: "SherpaConfig"):
     could silently measure an un-biased recognizer."""
     if not c.asr_encoder:
         return None
+    stop_mode = getattr(c, "asr_stop_confirmation", "")
+    if stop_mode:
+        if (stop_mode != "complete_source_v1" or c.provider != "cpu"
+            or c.resolved_asr_threads != 2 or c.asr_decoding_method != "modified_beam_search"
+            or c.asr_max_active_paths != 4 or c.asr_hotwords):
+            raise ValueError("verified_stop_streaming_recipe_invalid")
+        from ._qwen_assets import validate_giga_streaming_paths
+        validate_giga_streaming_paths({role: getattr(c, "asr_" + role)
+                                      for role in ("encoder", "decoder", "joiner", "tokens")})
     import sherpa_onnx
 
     kwargs = dict(
@@ -210,7 +219,7 @@ def build_recognizer(c: "SherpaConfig"):
         joiner=c.asr_joiner,
         num_threads=c.resolved_asr_threads,
         provider=c.provider,
-        sample_rate=c.sample_rate,
+        sample_rate=16000 if stop_mode else c.sample_rate,
         feature_dim=80,
         enable_endpoint_detection=True,
         decoding_method=c.asr_decoding_method,

@@ -22,6 +22,7 @@ from always_on_agent.acoustic import (
     AcousticLineage,
     AcousticSource,
 )
+from always_on_agent.input_causes import SourceCause
 from always_on_agent.speech_analyzer import exact_control_class
 
 if TYPE_CHECKING:
@@ -315,6 +316,7 @@ class _FinalWorkItem:
     owner_lineage_intact: bool = True
     acoustic: Optional[AcousticLineage] = None
     revision: int = 0
+    input_cause: SourceCause | None = field(default=None, repr=False)
 
 
 def _owned_final_pcm(value) -> Optional[np.ndarray]:
@@ -2033,6 +2035,8 @@ class SherpaConfig:
     # ``tts_num_threads`` override per-model. 0 means auto-detect from cores.
     num_threads: int = 0
     asr_num_threads: int = 0
+    # Explicit complete-source recipe; ordinary profiles retain legacy control admission.
+    asr_stop_confirmation: str = ""
     tts_num_threads: int = 0
 
     @classmethod
@@ -3528,7 +3532,10 @@ class SherpaOnnxEngine(AudioEngine):
                 )
         # KWS is command authority, not selected-final STT evidence.
         self._retire_keyword_stream()
-        self._kws = None if capture_only else build_keyword_spotter(c)
+        # The strict recipe routes controls through full source ASR. Building
+        # an unused spotter costs memory and its consumed hits would eat ordinary
+        # confirmation/mode utterances before their final could be classified.
+        self._kws = None if capture_only or self._verified_stop_enabled() else build_keyword_spotter(c)
         self._kws_stream = None
         self._kws_pcm_ledger = _KwsPcmLedger()
         self._kws_continuity_dirty = False
@@ -4629,6 +4636,10 @@ class SherpaOnnxEngine(AudioEngine):
                         acoustic=acoustic,
                         revision=revision,
                         detected_at=detected_at,
+                        input_cause=(
+                            getattr(self, "_verified_stop_source", None).cause_for_speech(speech_start_at)
+                            if getattr(self, "_verified_stop_source", None) is not None else None
+                        ),
                     )
                 )
             else:
@@ -4649,6 +4660,8 @@ class SherpaOnnxEngine(AudioEngine):
         control_stop_callback=None,
         admission_check: Optional[Callable[[], bool]] = None,
     ) -> bool:
+        if self._verified_stop_enabled() and self._unconfirmed_stop_text(keyword):
+            return False
         detected_at = time.perf_counter() if detected_at is None else float(detected_at)
         if admission_check is not None and not callable(admission_check):
             raise TypeError("admission_check must be callable or None")
@@ -5515,6 +5528,7 @@ class SherpaOnnxEngine(AudioEngine):
     def start(self, callbacks: EngineCallbacks) -> None:
         prior_models = (getattr(self, "_final_recognizer", None),
                         getattr(self, "_final_verifier", None))
+        prior_stop_source = getattr(self, "_verified_stop_source", None)
         try:
             self._start_impl(callbacks)
         except BaseException:
@@ -5522,11 +5536,17 @@ class SherpaOnnxEngine(AudioEngine):
             # failed attempt's newly published incarnations may be retired.
             models = (getattr(self, "_final_recognizer", None),
                       getattr(self, "_final_verifier", None))
+            verified_source = getattr(self, "_verified_stop_source", None)
+            if verified_source is not None and verified_source is not prior_stop_source:
+                verified_source.request_close()
             retire_endpoint_models(self, *(model for model in models
                                           if not any(model is prior for prior in prior_models)))
             raise
 
     def _start_impl(self, callbacks: EngineCallbacks) -> None:
+        prior_stop_source = getattr(self, "_verified_stop_source", None)
+        if prior_stop_source is not None and not prior_stop_source.closed:
+            raise RuntimeError("cannot start audio: previous STOP owner is still live")
         self._require_kws_speaker_inference_idle_before_mutation()
         output_owner = self._output_cleanup
         if self._output_open_uncertain or (
@@ -5639,6 +5659,15 @@ class SherpaOnnxEngine(AudioEngine):
             self._virtual_route_failure = ""
             self._virtual_route_failure_in_progress = False
         self._build()
+        self._verified_stop_source = None
+        if self._verified_stop_enabled():
+            if callbacks.input_observer is None or not callable(callbacks.on_verified_stop_result):
+                raise RuntimeError("verified STOP requires the causal runtime")
+            if self._final_verifier is None or self._vad is None:
+                raise RuntimeError("verified STOP requires a local warmed verifier and VAD")
+            self._final_verifier.warm()
+            from ._sherpa_verified_stop import SherpaVerifiedStopSource
+            self._verified_stop_source = SherpaVerifiedStopSource(self)
         if self.execution_purpose is SherpaExecutionPurpose.STT_CAPTURE_ONLY:
             # Warm before the microphone or final worker exists, so ambient
             # capture cannot race the same offline recognizer/verifier model.
@@ -5889,6 +5918,7 @@ class SherpaOnnxEngine(AudioEngine):
             self._resolve_capture_domain(sd, actual_selector, startup=True)
             self._rebind_speech_evidence_domain()
             self._require_word_cut_speaker_authority()
+            self._require_verified_stop_speaker_authority()
         except Exception:
             self._running.clear()
             if self._stream_in.close(teardown_timeout=_INPUT_TEARDOWN_TIMEOUT_SEC):
@@ -5906,6 +5936,10 @@ class SherpaOnnxEngine(AudioEngine):
                     max_frames=media_max_frames,
                     capture_epoch=capture_epoch,
                     context_provider=self._snapshot_capture_context,
+                    input_context_cell=(
+                        callbacks.input_observer.context_cell
+                        if self._verified_stop_enabled() else None
+                    ),
                 )
             except BaseException:
                 self._rollback_failed_capture_processor_launch(
@@ -6041,6 +6075,9 @@ class SherpaOnnxEngine(AudioEngine):
         if self._capture_control_lane is not None:
             self._capture_control_lane.close()
         self._running.clear()
+        verified_source = getattr(self, "_verified_stop_source", None)
+        if verified_source is not None:
+            verified_source.request_close()
         retire_endpoint_models(self, getattr(self, "_final_recognizer", None), getattr(self, "_final_verifier", None))
         final_stage = self._final_stage
         if final_stage is not None:
@@ -6806,6 +6843,141 @@ class SherpaOnnxEngine(AudioEngine):
             log.warning("speaker-ID warm-up failed", exc_info=True)
         return published
 
+    def _publish_verified_stop(self, vote) -> bool:
+        """Recheck original source, NS-on floor and speaker proof before control.
+
+        The worker has only veto authority. No selected dialogue text, repaired
+        suffix, fresh tracker or loudness rescue can turn its proposal into STOP.
+        """
+        from always_on_agent.stop_admission import complete_stop_vote, stop_alias_ambiguity
+        from ._verified_stop import VerifiedStopVote
+        from ..engine import VerifiedStopResult
+
+        source = getattr(self, "_verified_stop_source", None)
+        if (not self._verified_stop_enabled() or type(vote) is not VerifiedStopVote
+            or source is None or not source.is_current(vote.candidate)
+            or not complete_stop_vote(vote.candidate.raw_text, vote.verifier_text)):
+            return False
+        candidate = vote.candidate
+        origin = candidate.origin
+        if not self._final_above_floor(candidate.gate_pcm):
+            return False
+        decision = self._speaker_decision_for_final(candidate.gate_pcm)
+        if not decision.admitted or decision.verification is OwnerVerification.REJECTED:
+            return False
+        verification = decision.verification
+        spoken = tuple(origin.played_texts) + (getattr(self, "_now_playing", ""),) + tuple(
+            getattr(self, "_recent_spoken", ())
+        )
+        gate = self._speaker_gate
+        configured_enrollment = bool(
+            self.config.speaker_gate_input and gate is not None and gate.is_enrolled
+        )
+        ambiguous = (
+            stop_alias_ambiguity(spoken)
+            or configured_enrollment
+            or bool(origin.context.speaker_authority_available)
+            or bool(self.config.barge_word_cut_require_speaker and (
+                origin.context.speaking or origin.context.barge_watch_active
+            ))
+            or any(self._reads_like_own_speech(text)
+                   for text in (candidate.raw_text, vote.verifier_text))
+        )
+        # A compatible enrolled receipt is required whenever current/captured
+        # TTS contains ANY STOP alias, including a different synonymous phrase.
+        # No mandatory enrollment is added for novel unambiguous speech.
+        authority = origin.context.speaker_authority
+        identity_proven = False
+        if ambiguous:
+            if authority is None or not self._kws_speaker_authority_is_current(authority):
+                return False
+            prepared = self._prepare_explicit_speaker_pcm(
+                candidate.gate_pcm,
+                min_sec=max(float(self.config.barge_word_cut_stop_speaker_min_sec), authority.policy.min_sec),
+                window_sec=authority.policy.window_sec,
+                sample_rate=candidate.gate_sample_rate,
+            )
+            if prepared.status is not _SpeakerPcmStatus.DEFER:
+                return False
+            similarity = authority.gate.try_verification_similarity(
+                prepared.identity_pcm, candidate.gate_sample_rate
+            )
+            if (similarity is None or not math.isfinite(float(similarity))
+                or float(similarity) < authority.policy.accept_threshold
+                or not self._kws_speaker_authority_is_current(authority)):
+                return False
+            verification = OwnerVerification.VERIFIED
+            identity_proven = True
+        callback = self._cb.on_verified_stop_result
+        if not callable(callback) or not source.is_current(candidate):
+            return False
+        accepted = False
+
+        def publish() -> None:
+            nonlocal accepted
+            if not source.is_current(candidate):
+                return
+            current_spoken = tuple(origin.played_texts) + (getattr(self, "_now_playing", ""),) + tuple(
+                getattr(self, "_recent_spoken", ())
+            )
+            current_gate = self._speaker_gate
+            now_ambiguous = (
+                ambiguous or stop_alias_ambiguity(current_spoken)
+                or bool(self.config.speaker_gate_input and current_gate is not None and current_gate.is_enrolled)
+                or bool(self.config.barge_word_cut_require_speaker and (
+                    origin.context.speaking or origin.context.barge_watch_active
+                ))
+                or any(self._reads_like_own_speech(text)
+                       for text in (candidate.raw_text, vote.verifier_text))
+            )
+            if now_ambiguous and (
+                not identity_proven or not self._kws_speaker_authority_is_current(authority)
+            ):
+                return
+            accepted = callback(VerifiedStopResult(
+                raw_text=candidate.raw_text,
+                verifier_text=vote.verifier_text,
+                acoustic=origin.acoustic,
+                revision=origin.revision,
+                input_cause=candidate.cause,
+                boundary=candidate.boundary,
+                owned_samples=int(candidate.asr_pcm.size),
+                sample_rate=candidate.sample_rate,
+                speaker_verification=verification,
+            )) is True
+
+        # This is the existing bounded capture-effect admission, not a model
+        # queue. A source/stop fence that wins first prevents callback effects.
+        self._emit_capture_callback(publish, capture_epoch=origin.capture_epoch)
+        return accepted
+
+    def _require_verified_stop_speaker_authority(self) -> None:
+        """Pay configured enrolled-filter warm cost before capture readiness."""
+        if not self._verified_stop_enabled():
+            return
+        gate = self._speaker_gate
+        if gate is None or not gate.is_enrolled:
+            return
+        if not (self.config.speaker_gate_input or self.config.barge_word_cut_require_speaker):
+            return
+        if not self._warm_speaker_gate() or self._snapshot_kws_speaker_authority() is None:
+            raise RuntimeError("verified STOP enrolled speaker authority is unavailable or incompatible")
+
+    def _verified_stop_enabled(self) -> bool:
+        return (
+            getattr(getattr(self, "config", None), "asr_stop_confirmation", "") == "complete_source_v1"
+            and getattr(self, "execution_purpose", SherpaExecutionPurpose.FULL_ASSISTANT)
+            is SherpaExecutionPurpose.FULL_ASSISTANT
+        )
+
+    def _unconfirmed_stop_text(self, text: str) -> bool:
+        # Semantic STOP-class phrases and legacy repaired/command aliases must
+        # wait for independent complete-source proof. No prefix can cut here.
+        return (
+            exact_control_class(text) == ("stop", "") or is_stop_command(text)
+            or tuple(normalize_command(text).split()) in _ATTESTED_WORD_CUT_STOP_REPAIRS
+        )
+
     # --- ASR text helpers ---
     def _claim_streaming_decode_session(
         self,
@@ -6957,6 +7129,7 @@ class SherpaOnnxEngine(AudioEngine):
         capture_epoch: Optional[int] = None,
         acoustic: Optional[AcousticLineage] = None,
         revision: int = 0,
+        input_cause=None,
     ) -> None:
         """Produce the FINAL transcript and deliver it (or its drop metric).
 
@@ -6977,6 +7150,8 @@ class SherpaOnnxEngine(AudioEngine):
         NS-on domain; the louder NS-off signal would clear the floor too easily
         and re-open the echo-final cascade). ``None`` (every non-apm-owns-ns
         path) -> decode ``seg``, byte-identical."""
+        if self._verified_stop_enabled() and self._unconfirmed_stop_text(raw_final):
+            return
         if not self._capture_callback_is_current(capture_epoch):
             self._diagnostic_final_aborted(acoustic, revision, "stale_fenced")
             return
@@ -7074,6 +7249,8 @@ class SherpaOnnxEngine(AudioEngine):
             log.info("asr final: %r (raw %r)", final_text, raw_final)
         if not self._capture_callback_is_current(capture_epoch):
             self._diagnostic_final_aborted(acoustic, revision, "stale_fenced")
+            return
+        if self._verified_stop_enabled() and self._unconfirmed_stop_text(final_text):
             return
         if not final_text.strip():
             log.info("dropping empty final after offline recovery")
@@ -7210,6 +7387,7 @@ class SherpaOnnxEngine(AudioEngine):
                 origin=origin,
                 acoustic=emitted_acoustic,
                 revision=revision,
+                input_cause=input_cause,
             )
             if not self._capture_callback_is_current(capture_epoch):
                 self._diagnostic_final_aborted(acoustic, revision, "stale_fenced")
@@ -7294,9 +7472,12 @@ class SherpaOnnxEngine(AudioEngine):
         capture_generation: Optional[int] = None,
         acoustic: Optional[AcousticLineage] = None,
         revision: int = 0,
+        input_cause=None,
     ) -> None:
         """Transfer an endpointed utterance without waiting for capacity."""
 
+        if self._verified_stop_enabled() and self._unconfirmed_stop_text(raw_final):
+            return  # Control verification never evicts an ordinary queued final.
         stage = self._final_stage
         if stage is None:
             raise RuntimeError("async final stage is not configured")
@@ -7325,6 +7506,7 @@ class SherpaOnnxEngine(AudioEngine):
             owner_lineage_intact=bool(owner_lineage_intact),
             acoustic=acoustic,
             revision=max(0, int(revision)),
+            input_cause=input_cause,
         )
         offered = stage.offer_nowait(scope, work)
 
@@ -7444,6 +7626,7 @@ class SherpaOnnxEngine(AudioEngine):
                     capture_epoch=scope.capture_epoch,
                     acoustic=work.acoustic,
                     revision=work.revision,
+                    **({"input_cause": work.input_cause} if self._verified_stop_enabled() else {}),
                 )
             except Exception:  # noqa: BLE001 - one turn must not kill the worker
                 if self._recognized_text_logging_enabled():
@@ -8226,6 +8409,8 @@ class SherpaOnnxEngine(AudioEngine):
         if isinstance(gate, SpeakerGate):
             speaker_authority = speaker_authority_scope is not None
         return CaptureBlockContext(
+            input_observation=getattr(stamp, "input_observation", None),
+            played_texts=(getattr(self, "_now_playing", ""),) + tuple(getattr(self, "_recent_spoken", ())),
             source_domain=self._capture_resolution,
             authority_source_generation=context_authority_generation,
             authority_source_device=context_authority_device,
@@ -9410,6 +9595,9 @@ class SherpaOnnxEngine(AudioEngine):
             )
             return
         stream = self._new_asr_stream(recognizer)
+        verified_source = getattr(self, "_verified_stop_source", None)
+        if verified_source is not None:
+            verified_source.bind_decoder(recognizer)
         # ADR-0013 uses a dedicated playback-time stream. It may ingest residual
         # own echo freely; only candidate PCM is ever replayed into ``stream``.
         word_cut_stream = None
@@ -9515,6 +9703,8 @@ class SherpaOnnxEngine(AudioEngine):
             nonlocal last_published_partial
             nonlocal stream
             nonlocal word_cut_stream
+            if verified_source is not None:
+                verified_source.reset_on_owner()
             asr_errors += 1
             log.warning(
                 "ASR decode error #%d during %s (rotating continuity)",
@@ -9538,6 +9728,8 @@ class SherpaOnnxEngine(AudioEngine):
                 ) from exc
             recognizer.rotate_decode_continuity(DecodeLossReason.NATIVE_ERROR)
             stream = self._new_asr_stream(recognizer)
+            if verified_source is not None:
+                verified_source.bind_decoder(recognizer)
             word_cut_stream = None
             self._capture_callback_context.decode_identity = recognizer.identity
             self._reset_decode_frontends_after_native_error()
@@ -9564,6 +9756,8 @@ class SherpaOnnxEngine(AudioEngine):
             nonlocal rejected_flagged
             nonlocal stream
             nonlocal word_cut_stream
+            if verified_source is not None:
+                verified_source.reset_on_owner()
             log.warning("rejecting invalid KWS capture feed: %s", exc)
             self._abort_active_acoustic_turn(
                 acoustic_turn,
@@ -9586,6 +9780,8 @@ class SherpaOnnxEngine(AudioEngine):
                     DecodeLossReason.EXPLICIT_DISCONTINUITY
                 )
                 stream = self._new_asr_stream(recognizer)
+                if verified_source is not None:
+                    verified_source.bind_decoder(recognizer)
                 word_cut_stream = None
                 self._capture_callback_context.decode_identity = recognizer.identity
             else:
@@ -9639,6 +9835,10 @@ class SherpaOnnxEngine(AudioEngine):
                             ) from media_session.error
                         raise RuntimeError("capture media session closed unexpectedly")
                 else:
+                    input_observation = (
+                        self._cb.input_observer.context_cell.value
+                        if self._verified_stop_enabled() else None
+                    )
                     audio, overflowed = self._stream_in.read(
                         int(self._capture_sr * block_sec)
                     )
@@ -9704,6 +9904,7 @@ class SherpaOnnxEngine(AudioEngine):
                         source_device=current_source_device,
                         source_sample_start=source_sample_start,
                         source_sample_end=source_sample_end,
+                        input_observation=input_observation,
                     )
                     captured = CapturedBlock(
                         pcm=inline_samples,
@@ -9806,6 +10007,8 @@ class SherpaOnnxEngine(AudioEngine):
                             continue
                         break
                     effects_admitted = True
+                    if verified_source is not None:
+                        verified_source.reset_on_owner()
                     self._abort_active_acoustic_turn(
                         acoustic_turn,
                         (
@@ -9855,6 +10058,8 @@ class SherpaOnnxEngine(AudioEngine):
                             )
                         )
                         stream = self._new_asr_stream(recognizer)
+                        if verified_source is not None:
+                            verified_source.bind_decoder(recognizer)
                         word_cut_stream = None
                         self._capture_callback_context.decode_identity = (
                             recognizer.identity
@@ -10035,6 +10240,8 @@ class SherpaOnnxEngine(AudioEngine):
                         continue
                     break
                 effects_admitted = True
+                if verified_source is not None:
+                    verified_source.observe(captured, block_context, asr_input_samples, samples)
 
                 diagnostic_frame_span = None
                 if self._recorder is not None or self._diagnostic_bundle is not None:
@@ -11325,6 +11532,10 @@ class SherpaOnnxEngine(AudioEngine):
                             )
                         pending_terminal_acoustic = final_acoustic
                         pending_terminal_revision = final_revision
+                        final_input_cause = (
+                            verified_source.cause_for_speech(segment.first_speech_at)
+                            if verified_source is not None else None
+                        )
                         segment.reset()
                         # sherpa VAD also retains completed segments for its
                         # front()/pop() API. This runtime consumes only the live
@@ -11386,6 +11597,7 @@ class SherpaOnnxEngine(AudioEngine):
                                         capture_generation=capture_generation,
                                         acoustic=final_acoustic,
                                         revision=final_revision,
+                                        **({"input_cause": final_input_cause} if verified_source is not None else {}),
                                     )
                                 else:
                                     self._enqueue_final(
@@ -11398,6 +11610,7 @@ class SherpaOnnxEngine(AudioEngine):
                                         capture_generation=capture_generation,
                                         acoustic=final_acoustic,
                                         revision=final_revision,
+                                        **({"input_cause": final_input_cause} if verified_source is not None else {}),
                                     )
                             else:
                                 if recover_empty_streaming or not owner_lineage_intact:
@@ -11413,6 +11626,7 @@ class SherpaOnnxEngine(AudioEngine):
                                         owner_lineage_intact=(owner_lineage_intact),
                                         acoustic=final_acoustic,
                                         revision=final_revision,
+                                        **({"input_cause": final_input_cause} if verified_source is not None else {}),
                                     )
                                 else:
                                     self._finalize_and_dispatch(
@@ -11423,6 +11637,7 @@ class SherpaOnnxEngine(AudioEngine):
                                         speech_sec,
                                         acoustic=final_acoustic,
                                         revision=final_revision,
+                                        **({"input_cause": final_input_cause} if verified_source is not None else {}),
                                     )
                             pending_terminal_acoustic = None
                         else:
@@ -11455,6 +11670,8 @@ class SherpaOnnxEngine(AudioEngine):
                     # stream; bail with a clear message if it keeps failing
                     # (almost always an ASR model/tokens mismatch -- re-run
                     # `python -m tools.setup_models`).
+                    if verified_source is not None:
+                        verified_source.reset_on_owner()
                     asr_errors += 1
                     self._confirm_handoff_stream_live = False
                     log.warning(
@@ -11504,6 +11721,8 @@ class SherpaOnnxEngine(AudioEngine):
                             DecodeLossReason.NATIVE_ERROR
                         )
                         stream = self._new_asr_stream(recognizer)
+                        if verified_source is not None:
+                            verified_source.bind_decoder(recognizer)
                         word_cut_stream = None
                         self._capture_callback_context.decode_identity = (
                             recognizer.identity
@@ -11538,6 +11757,8 @@ class SherpaOnnxEngine(AudioEngine):
             # capture owner and one lifetime. No stopped/restarted run may
             # inherit either half, including re-entrant stop retention.
             self._retire_keyword_stream()
+            if verified_source is not None:
+                verified_source.close_on_owner()
             if effects_admitted:
                 self._leave_capture_effects()
             if captured_in_flight is not None and callable(media_finish):
@@ -12172,6 +12393,8 @@ class SherpaOnnxEngine(AudioEngine):
         rechecks and atomically claims that exact source/playback scope. Direct
         helper calls retain the legacy no-token path for deterministic fixtures.
         """
+        if self._verified_stop_enabled():
+            return False  # No prefix detector may consume the ordinary ASR source.
         kws = self._kws
         if kws is None or self._kws_stream is None:
             return False
@@ -12266,6 +12489,13 @@ class SherpaOnnxEngine(AudioEngine):
             keyword = kws.get_result(ks)
             if type(keyword) is not str:
                 raise TypeError("KWS result must be an exact string")
+            if keyword and self._verified_stop_enabled() and (
+                playback_scoped or self._unconfirmed_stop_text(keyword)
+                or normalize_command(keyword) in {"wait", "hold on"}
+            ):
+                # A phrase spotter has no proof that a longer utterance ended.
+                # Let the full-source control stream observe the same real PCM.
+                return False
             if (
                 keyword
                 and playback_scoped
@@ -14488,7 +14718,9 @@ class SherpaOnnxEngine(AudioEngine):
         base = self._confirm_base_text
         new_text = text[len(base) :].strip() if base and text.startswith(base) else text
         words = [w for w in new_text.split() if any(ch.isalpha() for ch in w)]
-        confirmed = bool(new_text) and (
+        confirmed = bool(new_text) and not (
+            self._verified_stop_enabled() and self._unconfirmed_stop_text(new_text)
+        ) and (
             is_stop_command(new_text)
             or (
                 len(words) >= max(1, self.config.barge_confirm_min_words)
@@ -15757,6 +15989,9 @@ class SherpaOnnxEngine(AudioEngine):
         new_text = self._word_cut_new_text(text)
         words = [w for w in new_text.split() if any(ch.isalpha() for ch in w)]
         reads_like_own = bool(new_text) and self._reads_like_own_speech(new_text)
+        if self._verified_stop_enabled() and self._unconfirmed_stop_text(new_text):
+            self._drop_word_cut_tail(recognizer, detect_stream, reason="unconfirmed_stop", text=new_text)
+            return False
         stop = self._word_cut_stop_decision(
             new_text,
             text,
@@ -15901,6 +16136,8 @@ class SherpaOnnxEngine(AudioEngine):
             getattr(self.config, "barge_word_cut_require_speaker", False)
         )
         floor = self._word_cut_authority_min_words()
+        if self._verified_stop_enabled() and self._unconfirmed_stop_text(new_text):
+            return "waiting"
         stop = self._word_cut_stop_decision(
             new_text,
             text,
@@ -16359,6 +16596,8 @@ class SherpaOnnxEngine(AudioEngine):
         speaker_required = bool(
             getattr(self.config, "barge_word_cut_require_speaker", False)
         )
+        if self._verified_stop_enabled() and self._unconfirmed_stop_text(new_text):
+            return False
         stop = self._word_cut_stop_decision(
             new_text,
             text,

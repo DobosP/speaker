@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from numbers import Real
 from typing import Callable, Optional
 
@@ -17,6 +16,9 @@ from ..engine import (
     EngineCallbacks,
     FinalTranscript,
     PartialTranscript,
+    OwnerVerification,
+    StopBoundaryKind,
+    VerifiedStopResult,
     PlaybackCapabilities,
     PlaybackOutcome,
     PlaybackReceipt,
@@ -96,6 +98,71 @@ class ReplayAsrResult:
 # bench harness rather than by a capture thread.
 
 
+
+class _ReplayStopDecoder:
+    """Extra stream on the resident model; only the replay owner calls native code.
+
+    A lexical tail is allowed exclusively by finish_source after all original
+    caller PCM was collected. It never enters source proof or claims native EOU.
+    """
+    def __init__(self, engine):
+        self.engine = engine
+        self._owned = {}
+        self._source_samples = 0
+        self._last_text = ""
+
+    def new_stream(self):
+        stream = create_recognizer_stream(self.engine._recognizer, self.engine.config)
+        self._owned[id(stream)] = stream
+        self._source_samples = 0
+        self._last_text = ""
+        return stream
+
+    def _decode(self, stream, pcm, rate, *, tail):
+        from ._verified_stop import DecoderObservation
+        if self._owned.get(id(stream)) is not stream:
+            raise RuntimeError("replay control stream is not owned")
+        stream.accept_waveform(rate, pcm)
+        for _ in range(64):
+            if not self.engine._recognizer.is_ready(stream):
+                break
+            self.engine._recognizer.decode_stream(stream)
+        else:
+            if self.engine._recognizer.is_ready(stream):
+                return DecoderObservation("", False, False)
+        text = self.engine._recognizer.get_result(stream)
+        if type(text) is not str or len(text) > 4096:
+            return DecoderObservation("", False, False)
+        if text and text != self._last_text:
+            self._last_text = text
+            self.engine._observe_control_partial(text, self._source_samples / rate, tail)
+        return DecoderObservation(text, True, False)
+
+    def feed(self, stream, pcm, sample_rate):
+        self._source_samples += pcm.size
+        return self._decode(stream, pcm, sample_rate, tail=False)
+
+    def finish_source(self, stream):
+        import numpy as np
+        rate = self.engine.config.sample_rate
+        remaining = int(rate * self.engine.trailing_silence_sec)
+        result = None
+        while remaining:
+            count = min(remaining, max(1, int(rate * .1)))
+            result = self._decode(stream, np.zeros(count, dtype="float32"), rate, tail=True)
+            if result.budget_complete is not True:
+                return result
+            remaining -= count
+        if result is None:
+            from ._verified_stop import DecoderObservation
+            result = DecoderObservation(self.engine._recognizer.get_result(stream), True, False)
+        return result
+
+    def retire_stream(self, stream):
+        if self._owned.pop(id(stream), None) is not stream:
+            raise RuntimeError("replay control retirement is uncertain")
+        return None
+
 class FileReplayEngine(AudioEngine):
     """Replay recorded audio through the real recognizer + TTS, no audio device.
 
@@ -124,6 +191,21 @@ class FileReplayEngine(AudioEngine):
         self._punct = None
         self._tts = None
         self._stream = None
+        self._verified_worker = None
+        self._verified_collector = None
+        self._verified_channel = None
+        self._verified_observer = None
+        self._verified_source_token = None
+        self._verified_domain_token = object()
+        self._verified_case = 0
+        self._verified_sequence = 0
+        self._verified_current_cause = None
+        self._verified_applied_cause = None
+        self._verified_acoustic_receipt = None
+        self._verified_counts = {}
+        self._verified_raw_partial_observer = None
+        self._simulated_played_reference = ""
+        self._replay_speaker_verification = OwnerVerification.UNKNOWN
         self._speaking = threading.Event()
         self._stop_speaking = threading.Event()
         self._receipt_lock = threading.RLock()
@@ -157,6 +239,15 @@ class FileReplayEngine(AudioEngine):
         )
 
     def start(self, callbacks: EngineCallbacks) -> None:
+        if self._verified_stop_enabled():
+            if (self._started
+                or (self._verified_worker is not None and not self._verified_worker.closed)
+                or (self._verified_collector is not None and not self._verified_collector.closed)):
+                raise RuntimeError("previous strict replay owner has not closed")
+            from always_on_agent.input_causes import InputObservationPort
+            if (type(callbacks.input_observer) is not InputObservationPort
+                or not callable(callbacks.on_verified_stop_result)):
+                raise RuntimeError("strict replay STOP ports are unavailable")
         retire_endpoint_models(self, getattr(self, "_final_recognizer", None), getattr(self, "_final_verifier", None))
         require_endpoint_models_retired(self)
         recognizer = build_recognizer(self.config)
@@ -190,6 +281,12 @@ class FileReplayEngine(AudioEngine):
             self._play_generation += 1
             self._stopping = False
             self._started = True
+        if self._verified_stop_enabled():
+            try:
+                self._start_verified_stop()
+            except BaseException:
+                self.stop()
+                raise
         if delivery is not None:
             fatal_error = self._deliver_tracked(delivery)
             if fatal_error is not None:
@@ -204,6 +301,7 @@ class FileReplayEngine(AudioEngine):
             delivery = self._claim_active_tracked_locked(
                 PlaybackOutcome.INTERRUPTED
             )
+        self._close_verified_stop()
         retire_endpoint_models(self, getattr(self, "_final_recognizer", None), getattr(self, "_final_verifier", None))
         if delivery is not None:
             fatal_error = self._deliver_tracked(delivery)
@@ -627,12 +725,233 @@ class FileReplayEngine(AudioEngine):
         ``speech_sec`` is optional independent ownership evidence from a corpus
         manifest. Raw array duration is never promoted to attested timing.
         """
-        self._decode_samples(
-            samples,
-            sample_rate,
-            speech_sec=speech_sec,
-            publish=True,
+        if self._verified_stop_enabled():
+            self._replay_verified_samples(samples, sample_rate, speech_sec=speech_sec)
+        else:
+            self._decode_samples(
+                samples,
+                sample_rate,
+                speech_sec=speech_sec,
+                publish=True,
+            )
+
+    def _verified_stop_enabled(self):
+        return str(getattr(self.config, "asr_stop_confirmation", "") or "") == "complete_source_v1"
+
+    def _count_verified(self, name):
+        self._verified_counts[name] = self._verified_counts.get(name, 0) + 1
+
+    def _start_verified_stop(self):
+        from always_on_agent.input_causes import InputObservationPort
+        from ._verified_stop import StopVerifierWorker
+        observer = self._cb.input_observer
+        if (type(observer) is not InputObservationPort
+            or not callable(self._cb.on_verified_stop_result)
+            or self._final_verifier is None
+            or not callable(getattr(self._final_verifier, "try_transcribe_warmed", None))):
+            raise RuntimeError("strict replay STOP ports are unavailable")
+        self._final_verifier.warm()
+        self._verified_observer = observer
+        self._verified_collector = None  # prior closed owner cannot be re-entered on a successor thread
+        self._verified_channel = observer.open_channel()
+        self._verified_worker = StopVerifierWorker(
+            self._final_verifier, observer, self._verified_candidate_current,
+            self._publish_verified_replay_vote,
         )
+        if not self._verified_worker.start():
+            raise RuntimeError("strict replay STOP worker is unavailable")
+        if not self.reset_verified_stop_case():
+            raise RuntimeError("strict replay STOP source reset is unavailable")
+
+    def _verified_frame_current(self, frame):
+        return bool(self._started and not self._stopping
+                    and frame.source_token is self._verified_source_token
+                    and frame.domain_token is self._verified_domain_token
+                    and frame.origin is AcousticSource.FILE_REPLAY)
+
+    def _verified_candidate_current(self, candidate):
+        return bool(self._started and not self._stopping
+                    and candidate.source_token is self._verified_source_token
+                    and candidate.domain_token is self._verified_domain_token
+                    and candidate.origin is AcousticSource.FILE_REPLAY)
+
+    def reset_verified_stop_case(self, timeout=3.0):
+        """Rotate replay source identity; no ASR model/lease is retired or rebuilt."""
+        if not self._verified_stop_enabled():
+            return True
+        worker = self._verified_worker
+        if worker is None:
+            return False
+        worker.revoke()
+        if not worker.wait_idle(timeout):
+            return False
+        collector = self._verified_collector
+        if collector is not None and not collector.close_on_owner():
+            return False
+        observer = self._verified_observer
+        if self._verified_channel is not None:
+            observer.close_channel(self._verified_channel)
+        self._verified_channel = observer.open_channel()
+        self._verified_case += 1
+        self._verified_source_token = object()
+        self._verified_current_cause = self._verified_applied_cause = None
+        self._verified_acoustic_receipt = None
+        self._simulated_played_reference = ""
+        self._replay_speaker_verification = OwnerVerification.UNKNOWN
+        from ._verified_stop import StopBurstCollector, StopCollectorConfig
+        rate = self.config.sample_rate
+        self._verified_collector = StopBurstCollector(
+            _ReplayStopDecoder(self), observer, self._verified_channel,
+            StopCollectorConfig(sample_rate=rate, gate_sample_rate=rate,
+                max_samples=22 * rate, max_frame_samples=max(1, int(rate * .1)), initial_boundary_owned=True,
+                preroll_samples=0, allow_replay_source_complete=True),
+            source_is_current=self._verified_frame_current,
+        )
+        return True
+
+    def wait_verified_stop_idle(self, timeout=3.0):
+        worker = self._verified_worker
+        return True if worker is None else worker.wait_idle(timeout)
+
+    def verified_stop_snapshot(self):
+        return {"enabled":self._verified_stop_enabled(), "case":self._verified_case,
+                "counts":dict(self._verified_counts),
+                "worker":None if self._verified_worker is None else self._verified_worker.snapshot(),
+                "collector":None if self._verified_collector is None else self._verified_collector.snapshot()}
+
+    def set_simulated_played_reference(self, text):
+        """Null-replay fixture only: the source is a known played reference.
+
+        This never reaches a recognizer or prompt. With UNKNOWN speaker it is
+        deliberately ambiguous. It is not an acoustic echo/identity attestation.
+        """
+        if type(text) is not str or len(text) > 4096:
+            raise ValueError("invalid simulated replay reference")
+        self._simulated_played_reference = text
+
+    def set_replay_raw_partial_observer(self, callback):
+        """Optional measurement-only changed CONTROL-stream snapshot sink."""
+        if callback is not None and not callable(callback):
+            raise TypeError("invalid replay observation sink")
+        self._verified_raw_partial_observer = callback
+
+    def _observe_control_partial(self, text, source_seconds, tail):
+        from always_on_agent.stop_admission import canonical_stop
+        self._count_verified("raw_partial_changes")
+        if canonical_stop(text):
+            self._count_verified("raw_partial_stop")
+        callback = self._verified_raw_partial_observer
+        if callback is not None:
+            try:
+                callback(text, source_seconds, bool(tail))
+            except Exception:
+                self._count_verified("observation_error")
+
+    def _publish_verified_replay_vote(self, vote):
+        candidate = vote.candidate
+        if not self._verified_candidate_current(candidate):
+            return False
+        if (self._simulated_played_reference
+            and self._replay_speaker_verification is not OwnerVerification.VERIFIED):
+            self._count_verified("simulated_reference_rejected")
+            return False
+        receipt = self._verified_acoustic_receipt
+        if (receipt is None or receipt[0] is not candidate.source_token
+            or receipt[1] is not candidate.cause or receipt[4] != candidate.asr_pcm.size
+            or receipt[5] != candidate.sample_rate):
+            self._count_verified("source_receipt_rejected")
+            return False
+        acoustic, revision = receipt[2], receipt[3]
+        result = VerifiedStopResult(candidate.raw_text, vote.verifier_text, acoustic, revision,
+            candidate.cause, StopBoundaryKind.SOURCE_COMPLETE, int(candidate.asr_pcm.size),
+            candidate.sample_rate, self._replay_speaker_verification)
+        applied = self._cb.on_verified_stop_result(result)
+        if applied is True:
+            self._verified_applied_cause = candidate.cause
+            self._count_verified("applied")
+            return True
+        self._count_verified("runtime_rejected")
+        return False
+
+    def _replay_verified_samples(self, samples, sample_rate, *, speech_sec=None):
+        import numpy as np
+        from ._verified_stop import StopSourceFrame
+        values = np.asarray(samples)
+        if values.ndim != 1 or not values.size or not np.isfinite(values).all():
+            raise ValueError("strict replay requires one complete finite source")
+        rate = int(sample_rate)
+        if rate != self.config.sample_rate:
+            values = AudioResampler(rate, self.config.sample_rate, quality=self.config.resampler_quality).process(values, last=True)
+            rate = self.config.sample_rate
+        values = np.asarray(values, dtype="float32")
+        collector = self._verified_collector
+        if collector is None or collector.snapshot()["last_sequence"] is not None:
+            raise RuntimeError("strict replay needs a settled logical source reset")
+        context = self._verified_observer.context_cell.value
+        block = max(1, int(rate * .1))
+        for start in range(0, values.size, block):
+            part = values[start:start+block]
+            self._verified_sequence += 1
+            collector.observe(StopSourceFrame(
+                self._verified_sequence, start, start+part.size, part, part,
+                context, self._verified_source_token, self._verified_domain_token,
+                AcousticSource.FILE_REPLAY, False,
+            ))
+            if self._verified_current_cause is None:
+                self._verified_current_cause = collector.active_cause
+        # Source owner seals the immutable acoustic receipt BEFORE decoder-tail
+        # completion or asynchronous voting. A later publisher cannot mint a
+        # fresh apparent source after this input has become stale.
+        cause = collector.active_cause or self._verified_current_cause
+        if cause is not None:
+            tracker = AcousticTurnTracker(f"file-replay-control-{self._verified_case}", source=AcousticSource.FILE_REPLAY)
+            tracker.rotate_capture(capture_epoch=0, capture_generation=self._verified_case)
+            end_at = values.size / rate
+            tracker.partial(emitted_at=0.0)
+            acoustic, revision = tracker.close(
+                speech_end_at=end_at, endpoint_committed_at=end_at, emitted_at=end_at,
+                sample_rate_hz=rate, owned_sample_count=int(values.size),
+                endpoint_reason=EndpointReason.UNKNOWN,
+            )
+            self._verified_acoustic_receipt = (self._verified_source_token, cause, acoustic, revision, int(values.size), rate)
+        candidate = collector.complete_replay_source_on_owner(int(values.size))
+        self._verified_current_cause = collector.last_cause or self._verified_current_cause
+        if candidate is not None:
+            self._verified_worker.submit(candidate)
+        if not self.wait_verified_stop_idle(3.0):
+            raise RuntimeError("strict replay STOP verification did not settle")
+        if self._verified_applied_cause is self._verified_current_cause and self._verified_current_cause is not None:
+            self._count_verified("ordinary_primary_skipped_after_applied_stop")
+            return
+        callbacks = self._cb
+        def final_with_cause(result):
+            forwarded = replace(result, input_cause=self._verified_current_cause)
+            if callbacks.on_final_result is not None:
+                callbacks.on_final_result(forwarded)
+            else:
+                callbacks.on_final(forwarded.text)
+        self._cb = replace(callbacks, on_final_result=final_with_cause)
+        try:
+            self._decode_samples(values, rate, speech_sec=speech_sec, publish=True)
+        finally:
+            self._cb = callbacks
+
+    def _close_verified_stop(self):
+        self._verified_source_token = None
+        self._verified_acoustic_receipt = None
+        worker, collector = self._verified_worker, self._verified_collector
+        if worker is not None:
+            worker.close(2.0)
+        if collector is not None and not collector.closed:
+            collector.request_close()
+            try:
+                collector.close_on_owner()
+            except Exception:
+                self._count_verified("collector_close_pending_owner")
+        observer = self._verified_observer
+        if observer is not None and self._verified_channel is not None:
+            observer.close_channel(self._verified_channel)
+            self._verified_channel = None
 
     def evaluate_samples(
         self,

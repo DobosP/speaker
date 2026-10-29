@@ -1946,3 +1946,32 @@ Ruff/docs/whitespace are checked on the frozen successor. No native model,
 recording inference, mic/playback device or profile activation ran in this lane.
 Parent owns combined effectful qualification, real-frame VAD diagnostics,
 recording benchmark and final full logic gate before landing.
+
+
+## 2026-10-29 — integrated CPU STOP source freeze before native qualification
+
+Valid until: runtime, assets, configuration, corpus or benchmark setup changes — then treat as history.
+
+Root integrated ADR0259 self-echo and0260 legacy identity repairs,0261 strict
+causal controller and0262 full-source/warm worker/managed capture adapter into
+one explicit CPUv2 profile. Main remains untouched and optional profile/default
+selection has not changed. A private frozen configuration adds v2 only; the old
+Qwen+Sense profile SHA remains5d7b435f2ecedbdb7330dc6fe4bae6501e6ff6ae082e9147a8d5357696302af8.
+The new frozen profile SHA is6eb0c0ce0dc60e95f648a4f7e3ea14a7de2c05dd037bde7778f7e5f6c3e7bd22.
+
+Integrated25-file targeted gate:762passed/1skipped/1failed15.35s. The sole
+failure was a frozen source-count fixture34 after six actual transitive files
+were added; corrected to40 with named-source inclusion checks,2passed2.15s.
+Subsequent strictKWS/readiness238passed5.14s; independent publication20passed3.65s.
+Resource utility14fakes pass; actual no-model Python namespace smoke exits0/reaped,
+CPUmask0,2/noGPU-audio/core0/networkPIDisolation checked. No native model/recording
+inference or hardware test has run in this combined lane. Full logic and
+prospectively pinned native effect/source diagnostics remain required.
+
+The worker resource helper binds code/models/corpora read-only, isolates PID and
+network namespaces and monitors only its owned process tree/threads. It refuses
+insufficient sampling and records fixed closed monitor/reap failures. Runtime
+bench fixtures have the real concurrent EventBus and precise endpoint/worker
+cleanup. Native labels never become decoder hints; public played-output text is
+separate simulated output context only. Recording cohorts and repeats stay
+separate; old prototype/model-only packets remain immutable research history.

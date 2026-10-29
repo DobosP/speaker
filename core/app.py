@@ -1094,6 +1094,10 @@ def build_runtime(
         command_phrases=(config.get("commands") or {}).keys(),
     )
 
+    # Only an explicit qualified recipe requests complete-source control admission.
+    verified_stop_args = {}
+    if str((config.get("sherpa") or {}).get("asr_stop_confirmation", "")) == "complete_source_v1":
+        verified_stop_args["verified_stop_required"] = True
     runtime = VoiceRuntime(
         engine,
         llm,
@@ -1145,6 +1149,7 @@ def build_runtime(
         post_barge_response_window_sec=post_barge_response_window_sec,
         diagnostic_observer=diagnostic_observer,
         diagnostic_invalidator=diagnostic_invalidator,
+        **verified_stop_args,
     )
 
     return runtime

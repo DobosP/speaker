@@ -116,6 +116,8 @@ _MAX_BPE_VOCAB_BYTES = 4 * 1024 * 1024
 _MAX_ENDPOINT_PROSODY_MODEL_BYTES = 16 * 1024 * 1024
 _EVALUATOR_SOURCE_FILES = (
     "always_on_agent/acoustic.py",
+    "always_on_agent/input_causes.py",
+    "always_on_agent/stop_admission.py",
     "core/asr_verifier.py",
     "core/audio_frontend.py",
     "core/config.py",
@@ -130,6 +132,10 @@ _EVALUATOR_SOURCE_FILES = (
     "core/engines/_endpoint_lease.py",
     "core/engines/_output_cleanup.py",
     "core/engines/_sherpa_models.py",
+    "core/engines/_qwen_assets.py",
+    "core/engines/_sense_voice.py",
+    "core/engines/_verified_stop.py",
+    "core/engines/_sherpa_verified_stop.py",
     "core/engines/_semantic_hold.py",
     "core/engines/_sherpa_streaming_decode.py",
     "core/engines/_sherpa_streaming_decode_owner.py",

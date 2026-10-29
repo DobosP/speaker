@@ -232,3 +232,20 @@ approval rejection of removal was followed by this stronger coverage-preserving
 split; no removal/bypass occurred. Corrective gates passed58tests and153tests
 (with2installed-native probes deliberately deselected), respectively. No voice
 policy, model, decoder parameter or threshold changed in these corrections.
+
+## Shared-process signal fixture isolation
+
+The corrected full gate on351b9e1 reached8344passes/31skips before an inherited
+real-SIGINT fixture interrupted pytest at62percent. pthread_sigmask affects only
+the calling thread; pytest-timeout's thread timer or another suite/native thread
+can accept a process-directed signal while the main thread expects it pending.
+A controlled fake-only probe reproduced that delivery with the main still
+masked, so no production signal or voice code was changed.
+
+The nine real OS-signal assertions now execute unchanged in a plain clean child
+interpreter, whose single native task is verified before os.kill. Parent failure
+propagates on any child assertion/signal; private tmp-path, mask, cleanup and
+0600 commit assertions remain intact. A parent unblocked-thread regression proves
+the isolation. Full PriMock test file116passes6.57s; the10real-signal cases repeat
+green4.52s. Root independently reviewed the test-only fixture change. A fresh
+full gate remains required; no interrupted run is called a full pass.

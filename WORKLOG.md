@@ -2059,3 +2059,18 @@ split retains all hashes. Root58 tests and peer153/2deselected pass. Existing
 SPEAKER_RUN_LOG_DIR points console test logs to namespace-local/tmp for rerun.
 All initial full-gate output/receipt retained; no model or control-policy tuning
 followed these metadata/environment findings.
+
+
+## 2026-10-30 — inherited full-suite OS-signal fixture isolation
+
+Valid until: real-signal fixture or evaluator lifecycle contract changes — then treat as history.
+
+Full351b9e1 rerun, with namespace-local console logs, reached8344passed/31skipped
+before KeyboardInterrupt from primock57_overlap_eval._raise_lifecycle at62percent.
+A fake-only controlled proof found real os.kill process signals can reach an
+unblocked timer/native thread despite main pthread_sigmask; pytest-timeout uses
+a thread timer. Only the test fixture changed: all9 original real-signal
+assertions run in verified single-native-thread plain child interpreters. New
+parent unblocked-thread regression preserves coverage. Whole file116passed6.57s;
+repeated real-signal subset10passed4.52s. No production behavior, model, threshold
+or OS-signal handling changed; source/full rerun remains pending.

@@ -7,6 +7,7 @@ import math
 from typing import Callable, Optional
 
 from always_on_agent.acoustic import AcousticLineage
+from always_on_agent.input_causes import InputObservationPort, SourceCause
 
 
 def _noop(*_args, **_kwargs) -> None:
@@ -78,8 +79,11 @@ class FinalTranscript:
     origin: str = "unknown"
     acoustic: Optional[AcousticLineage] = None
     revision: int = 0
+    input_cause: SourceCause | None = None
 
     def __post_init__(self) -> None:
+        if self.input_cause is not None and type(self.input_cause) is not SourceCause:
+            raise TypeError("input_cause must be a SourceCause or None")
         if self.acoustic is not None and not isinstance(
             self.acoustic, AcousticLineage
         ):
@@ -124,8 +128,11 @@ class AcousticSignal:
     acoustic: Optional[AcousticLineage] = None
     revision: int = 0
     detected_at: Optional[float] = None
+    input_cause: SourceCause | None = None
 
     def __post_init__(self) -> None:
+        if self.input_cause is not None and type(self.input_cause) is not SourceCause:
+            raise TypeError("input_cause must be a SourceCause or None")
         if self.acoustic is not None and not isinstance(
             self.acoustic, AcousticLineage
         ):
@@ -143,6 +150,46 @@ class AcousticSignal:
             or float(self.detected_at) < 0.0
         ):
             raise ValueError("detected_at must be a finite non-negative clock")
+
+
+class StopBoundaryKind(str, Enum):
+    """Producer-owned complete-source boundary, never a partial text marker."""
+
+    ASR_ENDPOINT = "asr_endpoint"
+    VAD_END = "vad_end"
+    SOURCE_COMPLETE = "source_complete"
+
+
+@dataclass(frozen=True)
+class VerifiedStopResult:
+    """A complete two-recognizer proposal; only runtime may claim its cause.
+
+    Producer still owns floor/speaker/echo/source proof. This DTO grants no
+    action/owner trust, and its strings are excluded from routine repr.
+    """
+
+    raw_text: str = field(repr=False)
+    verifier_text: str = field(repr=False)
+    acoustic: AcousticLineage
+    revision: int
+    input_cause: SourceCause
+    boundary: StopBoundaryKind
+    owned_samples: int
+    sample_rate: int
+    speaker_verification: OwnerVerification = OwnerVerification.UNKNOWN
+
+    def __post_init__(self) -> None:
+        if any(type(t) is not str or not t or len(t) > 4096 for t in (self.raw_text, self.verifier_text)):
+            raise ValueError("verified STOP text is invalid")
+        if type(self.input_cause) is not SourceCause or not isinstance(self.acoustic, AcousticLineage):
+            raise TypeError("verified STOP source identity is invalid")
+        if type(self.revision) is not int or self.revision < 0:
+            raise ValueError("verified STOP revision is invalid")
+        if type(self.boundary) is not StopBoundaryKind or type(self.speaker_verification) is not OwnerVerification:
+            raise TypeError("verified STOP boundary or speaker verdict is invalid")
+        if (type(self.owned_samples) is not int or self.owned_samples <= 0
+            or type(self.sample_rate) is not int or self.sample_rate <= 0):
+            raise ValueError("verified STOP PCM ownership is invalid")
 
 
 @dataclass(frozen=True)
@@ -341,6 +388,10 @@ class EngineCallbacks:
     # Consumers re-read engine.output_state before display/recovery. Never an
     # exception string or transcript, and never native-cleanup authority.
     on_output_state: Callable[[str], None] = _noop_text
+    # Strict verified-STOP mode only. Readers copy the immutable cell value;
+    # they never call the registry or an arbitrary callback while reading.
+    input_observer: InputObservationPort | None = None
+    on_verified_stop_result: Optional[Callable[[VerifiedStopResult], bool]] = None
 
 
 class AudioEngine(ABC):

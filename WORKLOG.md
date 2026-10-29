@@ -1835,3 +1835,24 @@ peer static review GO on all four source files, composite990c6852c069e07d01261e7
 The peer did not rerun tests. Original239 receipt remains pre-followup history.
 No native/model/device run or product/default adoption follows. Root owns the
 combined control-policy/effect and full logic gates.
+
+## 2026-10-29 — ADR-0261 protocol foundation for verified STOP input causes
+
+Valid until: cause protocol, runtime wiring or combined qualification changes — then treat as history.
+
+Feature branch starts from reviewed ADR0260 commit92ecd40; main is untouched.
+Adds one bounded opaque input-cause registry and optional engine DTO/callback
+schema. Reader context is an immutable object-reference read, with no reader
+lock/callback; burst registration uses earliest retained frame context/sequence.
+Observation can withhold an older STOP but does not admit/preempt ordinary ASR.
+Audio generation promotions preserve cause identity. Explicit arrivals reserve
+immediately; source-reset revokes audio while preserving unrelated current
+same-epoch explicit input. Epoch/eviction/replay fail closed and only the same
+current audio cause may continue its own barge epoch once. No owner/action trust.
+
+The foundation/DTO gate passed45 in0.45s; scoped Ruff/whitespace pass. Earlier
+39-case run exposed two fixture errors (AcousticSpan positional arguments); the
+corrected39 cases passed0.46s, then explicit-reset/capacity cases broadened to45.
+Negative DTO checks now instantiate the valid original outside raises context.
+No native/model/device run or runtime activation. Protocol checkpoint is shared
+before separately reviewed strict Runtime/EventBus/Supervisor wiring.

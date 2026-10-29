@@ -2025,3 +2025,20 @@ actual C++ model-config constructor signatures. Runtime parameters/data/
 thresholds remain unchanged. Setup children rc1/2 were reaped; sampled tree
 peaks1702670336/1703473152bytes, zero affinity failures/unknown roots. These
 failed setup packets are retained and are not scored recording experiments.
+
+
+## 2026-10-30 — independent recorded-source transport amendment
+
+Valid until: FileReplay source/decoder reset contract changes — then treat as history.
+
+Prospective packetd15bd5509b057ba4bf10db037b737863a806a3e072e1abcd640c560e02f8fe87
+bound07b9d01 with the same non-source inputs. Static review found ordinary
+stream reuse despite the required independent-clip protocol. effects-02 was
+interrupted after the first cell without reading quality results; partial
+results are superseded, not selected. Per-source reset now creates fresh online
+stream state for both recipes while preserving model and endpoint lease
+identities. Data-only decode/evaluate methods remain AST-identical toCF409.
+Actual replacement is asserted and included in the report;68 focused transport/
+effects/runner fakes pass2.66s and independent methodology review is GO.
+No model, corpus, beam, threshold or live audio behavior changed to repair this
+measurement setup. Full/recorded qualification remains pending.

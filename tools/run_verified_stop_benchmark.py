@@ -635,6 +635,7 @@ def run_child(request_path, result_path):
         raise QualificationError('worker_inputs_changed')
     report = {'schema_version': 1, 'profile': request['profile'], 'cohort': request['cohort'],
               'own_TTS': request['own_TTS'], 'selection_impl': 'complete_file_replay',
+              'fresh_primary_stream_per_case': True,
               'envelope': envelope, 'bindings': before,
               'pre_post_bindings_equal': True, 'runtime_close_receipt': lifecycle,
               'audio_seconds_per_repeat': corpus.seconds, 'native_config': native_config,
@@ -713,7 +714,8 @@ def validate_child_report(value, request):
         or envelope.get('core_dump_bytes') != 0
         or envelope.get('audio_and_GPU_devices_absent') is not True
         or any(envelope.get(key) is not True for key in ('isolated_python', 'no_user_site', 'no_bytecode_writes'))
-        or value.get('selection_impl') != 'complete_file_replay'):
+        or value.get('selection_impl') != 'complete_file_replay'
+        or value.get('fresh_primary_stream_per_case') is not True):
         raise QualificationError('child_envelope_mismatch')
     validate_close_receipt(value.get('runtime_close_receipt'))
     for index, repeat in enumerate(value['repeats'], 1):

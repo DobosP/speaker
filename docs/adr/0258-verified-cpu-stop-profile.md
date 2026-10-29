@@ -194,3 +194,21 @@ maximum sample gaps below38ms. They supply setup evidence only, not recognition
 results. The failed packet and original prospective envelope remain history.
 The revised source and input packet must be frozen again before recorded
 qualification; no decoder/model/corpus/control threshold changed for this fix.
+
+## Independent-recording stream isolation
+
+A static transport review during effects-02 found the logical case reset did not
+replace the ordinary online stream. Sherpa Reset serves successive utterances
+and can retain encoder state; it cannot establish pristine state for unrelated
+recording files. The grid was interrupted after its first cell, before any
+quality values were reviewed or used to change a parameter. The interrupted
+child was killed/reaped and earlier packets remain superseded history.
+
+The explicit recorded-source reset now creates a fresh ordinary stream for
+BOTH profiles via the existing resident recognizer. The strict CONTROL stream
+was already fresh per source. No ASR model/lease reload, inner endpoint change,
+data-only decoder AST change or live pipeline change follows. The effect
+session asserts object replacement while model identities remain unchanged;
+source reports explicitly attest fresh_primary_stream_per_case. Focused
+transport/effects/runner68tests pass2.66s; independent methodology review GO.
+Native comparison must be rerun from its amended prospective source packet.

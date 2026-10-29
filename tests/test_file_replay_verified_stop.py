@@ -350,3 +350,20 @@ def test_acoustic_receipt_is_minted_by_ingestion_owner_before_worker_vote(
     owner = threading.current_thread()
     h.engine.replay_samples(np.full(16000, 0.1, dtype="float32"), 16000)
     assert owners == [owner] and len(h.published) == 1
+
+
+@pytest.mark.parametrize('strict',[False,True])
+def test_independent_recording_reset_replaces_encoder_stream_but_keeps_resident_models(build, strict):
+    h=build()
+    # Default/legacy replay also uses this explicit logical source port. No
+    # existing ordinary replay/evaluate transport method is changed.
+    if not strict:
+        h.engine._close_verified_stop()
+        h.engine.config.asr_stop_confirmation=''
+    old_stream=h.engine._stream
+    identities=(h.engine._recognizer,h.engine._final_recognizer,h.engine._final_verifier)
+    assert h.engine.reset_verified_stop_case()
+    assert h.engine._stream is not old_stream and h.engine._stream.frames==0
+    assert identities==(h.engine._recognizer,h.engine._final_recognizer,h.engine._final_verifier)
+    assert h.engine.reset_verified_stop_case()
+    assert h.engine._stream is not old_stream

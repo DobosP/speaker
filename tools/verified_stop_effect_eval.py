@@ -394,7 +394,11 @@ class ProductEffectSession:
             )
         ):
             raise RuntimeError("effect_resident_model_changed")
+        prior_stream = self.engine._stream
         self._logical_reset()
+        if self.engine._stream is prior_stream:
+            raise RuntimeError("effect_source_reset_reused_primary_stream")
+        prior_stream = None  # release on the replay owner before PCM timing
         public_output = (
             PUBLIC_HELD_OUTPUT if own_played_reference is None else own_played_reference
         )
@@ -457,6 +461,7 @@ class ProductEffectSession:
                 before_snapshot, self.engine.verified_stop_snapshot()
             ),
             simulated_output_only=True,
+            fresh_primary_stream=True,
             selected_final_count=len(finals),
             verified_applied_text_count=len(applied),
             verified_boundary_counts=boundaries,

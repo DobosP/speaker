@@ -262,7 +262,7 @@ def test_legitimate_full_child_report_roundtrip_and_lifecycle_rejection(tmp_path
         'expected_source': identity, 'parent_network_namespace_inode': 10,
         'parent_PID_namespace_inode': 20}
     value = {'schema_version': 1, 'profile': request['profile'], 'cohort': 'mic6',
-        'own_TTS': False, 'selection_impl': 'complete_file_replay',
+        'own_TTS': False, 'selection_impl': 'complete_file_replay', 'fresh_primary_stream_per_case': True,
         'bindings': {'source': identity, 'scoring': bench.scoring.scoring_metadata()},
         'pre_post_bindings_equal': True, 'runtime_close_receipt': close_receipt(),
         'envelope': {'CPU_mask': [0, 2], 'network_namespace_inode': 11,

@@ -776,8 +776,15 @@ class FileReplayEngine(AudioEngine):
                     and candidate.origin is AcousticSource.FILE_REPLAY)
 
     def reset_verified_stop_case(self, timeout=3.0):
-        """Rotate replay source identity; no ASR model/lease is retired or rebuilt."""
+        """Start an independent recorded source on fresh stream state.
+
+        Model/lease identities remain resident. Native reset() can deliberately
+        preserve encoder context, which belongs to the previous recording here.
+        """
+        if not self._started or self._stopping or self._recognizer is None:
+            return False
         if not self._verified_stop_enabled():
+            self._stream = create_recognizer_stream(self._recognizer, self.config)
             return True
         worker = self._verified_worker
         if worker is None:
@@ -792,6 +799,7 @@ class FileReplayEngine(AudioEngine):
         if self._verified_channel is not None:
             observer.close_channel(self._verified_channel)
         self._verified_channel = observer.open_channel()
+        self._stream = create_recognizer_stream(self._recognizer, self.config)
         self._verified_case += 1
         self._verified_source_token = object()
         self._verified_current_cause = self._verified_applied_cause = None

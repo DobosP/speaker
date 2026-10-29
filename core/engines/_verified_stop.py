@@ -64,6 +64,7 @@ class StopSourceFrame:
     discontinuity: bool = False
     trimmed: bool = False
     folded: bool = False
+    origin_token: object = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,10 +102,19 @@ _UNCERTAIN_COLLECTORS = []
 
 
 class _CandidateUse:
-    __slots__ = ("_lock", "_used")
+    __slots__ = ("_lock", "_used", "_binding")
     def __init__(self):
         self._lock = threading.Lock()
         self._used = False
+        self._binding = None
+    def bind(self, binding):
+        with self._lock:
+            if self._binding is None:
+                self._binding = binding
+            return self._binding == binding
+    def matches(self, binding):
+        with self._lock:
+            return self._binding == binding
     def claim(self):
         with self._lock:
             if self._used:
@@ -141,6 +151,8 @@ class CompletedStopCandidate:
             or self.boundary not in (StopBoundaryKind.VAD_END, StopBoundaryKind.ASR_ENDPOINT, StopBoundaryKind.SOURCE_COMPLETE)
             or (self.boundary is StopBoundaryKind.SOURCE_COMPLETE and self.origin is not AcousticSource.FILE_REPLAY)):
             raise ValueError("invalid complete STOP candidate")
+        if not self._use.bind(_candidate_binding(self)):
+            raise ValueError("altered complete STOP candidate")
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,11 +161,23 @@ class VerifiedStopVote:
     verifier_text: str = field(repr=False)
 
 
+def _candidate_binding(c):
+    return (id(c.cause), id(c.asr_pcm), id(c.gate_pcm),
+        c.asr_pcm.dtype.str, c.asr_pcm.shape, c.asr_pcm.strides,
+        c.gate_pcm.dtype.str, c.gate_pcm.shape, c.gate_pcm.strides,
+        c.sample_rate, c.gate_sample_rate, c.boundary, c.start_sequence,
+        c.end_sequence, c.source_start, c.source_end, id(c.source_token),
+        id(c.domain_token), id(c.origin), c._asr_sha256, c._gate_sha256, c._raw_sha256)
+
+
 def _candidate_intact(candidate):
     try:
         return (
             type(candidate) is CompletedStopCandidate and candidate._seal is _CANDIDATE_SEAL
             and type(candidate.asr_pcm) is np.ndarray and type(candidate.gate_pcm) is np.ndarray
+            and candidate._use.matches(_candidate_binding(candidate))
+            and candidate.asr_pcm.dtype == candidate.gate_pcm.dtype == np.dtype("float32")
+            and candidate.asr_pcm.flags.c_contiguous and candidate.gate_pcm.flags.c_contiguous
             and not candidate.asr_pcm.flags.writeable and not candidate.gate_pcm.flags.writeable
             and candidate.asr_pcm.ndim == candidate.gate_pcm.ndim == 1
             and candidate.asr_pcm.size > 0 and candidate.gate_pcm.size > 0
@@ -306,7 +330,7 @@ class StopBurstCollector:
             raise ValueError()
         return StopSourceFrame(frame.sequence, frame.source_start, frame.source_end,
             asr, gate, frame.reader_context, frame.source_token, frame.domain_token,
-            frame.origin, frame.voiced, frame.synthetic, frame.discontinuity, frame.trimmed, frame.folded)
+            frame.origin, frame.voiced, frame.synthetic, frame.discontinuity, frame.trimmed, frame.folded, frame.origin_token)
 
     def _keep_idle(self, frame):
         self._idle.append(frame); self._idle_samples += frame.asr_pcm.size
@@ -353,7 +377,9 @@ class StopBurstCollector:
         previous = self._last
         broken = previous is not None and (
             frame.sequence != previous.sequence + 1 or frame.source_start != previous.source_end
-            or frame.source_token is not previous.source_token or frame.domain_token is not previous.domain_token)
+            or frame.source_token is not previous.source_token or frame.domain_token is not previous.domain_token
+            or (frame.origin_token if frame.origin_token is not None else frame.origin)
+                is not (previous.origin_token if previous.origin_token is not None else previous.origin))
         self._last = frame
         if (broken or frame.discontinuity or frame.synthetic or frame.trimmed or frame.folded):
             self.invalidate("gap" if broken or frame.discontinuity else "trim" if frame.trimmed else "fold" if frame.folded else "invalid_source")

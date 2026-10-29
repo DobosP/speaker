@@ -119,3 +119,62 @@ combined logic checks remain parent-owned. No microphone, playback device,
 model inference, acoustic/live validation or default activation ran in this
 implementation lane. Original rejected model-only screens are not promoted by
 these fake tests or the distinct replay completion contract.
+
+
+## Capture-owner adapter and immutable source interpretation
+
+The separate `core/engines/_sherpa_verified_stop.py` adapter now observes every
+real pre-KWS ASR/gate block, including while TTS plays. It owns one independent
+small Silero VAD state over the existing model file, with CPU1/16k feature input
+and only a data resampler when the existing capture domain differs. Capture,
+AEC and enrolled-speaker domains remain unchanged. This adds VAD-state/native
+allocation overhead; no ASR or SenseVoice model is duplicated/reloaded. The
+CONTROL stream is fresh on the already-loaded exact primary owner. Its bounded
+64-step decoder returns no hypothesis after exhaustion. This live adapter
+**deliberately provides no native-EOU authority**: completion requires three
+real VAD-quiet blocks; it never flushes, pads or uses forced-duration endpoints.
+
+Ordinary speech registers the same earliest retained reader context/sequence
+independently of STOP readiness, preserving the first utterance before any quiet
+boundary. The bounded32-interval map supplies original causes to ordinary finals
+and qualified generic barge-in; ambiguous lookup abstains. Real preroll is the
+maximum of final-ASR preroll (default800ms), configured barge preroll and300ms.
+No processing-time context is substituted for reader-time context. Physical
+source/domain/sequence discontinuities revoke the worker, close the old source
+channel, retire the CONTROL collector on its owner, and open a new channel.
+The triggering old-context block is dropped; no old ordinary cause remains
+admittable. External managed-owner rotation must call `reset_on_owner` before
+retiring streams and `bind_decoder` afterward.
+
+Original immutable origins contain only capture/context metadata, original
+lineage/revision and bounded TTS strings. CapturedBlock, effect leases, PCM and
+far-reference arrays are not retained through metadata. Initial lineage records
+UNKNOWN endpoint reason; the separate completed-boundary proof supplies VAD_END.
+Hardware capture-current failure is unconditional; Runtime input-epoch cause
+preservation never substitutes for a hardware fence. Original active-playback
+identity is checked, while idle-to-speaking completion of older ordinary ASR
+alone does not rebase or invalidate the newer cause. Publisher-side current TTS,
+physical floor and strict identity checks remain parent-owned.
+
+Candidate interpretation now binds full ndarray identities, dtype/shape/strides,
+rates, source ranges, boundary, cause/source/domain/origin identities and hashes
+to the original one-use receipt. Array reinterpretation and dataclass replacement
+of ownership metadata fail before native entry. An explicit stable origin token
+allows metadata-only snapshots from one trusted source envelope; changing a
+generic origin without that envelope invalidates continuity. One latched safe
+health metric per run reports uncertain source ownership or a cold/retired warm
+verifier. Metrics run outside locks, carry no private details and grant no input
+or playback authority; ordinary proposal abstentions remain aggregate counters.
+
+Affected model-free gate after adapter/integrity/health changes: **214 passed
+in3.18s** across9files. It includes first-utterance cause availability, real
+preroll/quiet and same PCM at the voter, source-channel revocation, missing/stale
+reader context, PCM-free origins, exact capture-owner teardown, same worker/VAD
+across reset, unrelated input/capture epochs, full-frame geometry, bounded cause
+history, budget exhaustion and latched unavailable health without input effects.
+The first expanded run was87pass/1failure because the existing prefix-forgery
+fixture expected a worker rejection after construction; the stronger receipt
+now rejects the same forgery at construction. A later210pass/1failure exposed
+floating endpoint overlap in an adjacent-burst fixture; conservative half-open
+clock boundaries now abstain at the previous endpoint rather than alias causes.
+No acoustic/native/live qualification or default/profile activation is claimed.

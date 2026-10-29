@@ -1923,3 +1923,26 @@ include the two declared data kinds; earlier363-pass receipt predates the last
 six regressions. Runtime has37 new tests covering actual fake playback effects,
 not actual microphone/source/model/physical latency. Strict default is False;
 combined producer/floor/speaker/source/effect qualification remains pending.
+
+
+## 2026-10-29 — ADR-0262 capture-owner adapter checkpoint
+
+Valid until: adapter/source integrity or integrated runtime configuration changes — then treat as history.
+
+Added the pre-KWS metadata-only Sherpa adapter, separate small VAD state and
+bounded fresh CONTROL-stream port on the existing primary. Live completion is
+real VAD quiet3 only; no EOF, padding or forced/native duration is authority.
+Ordinary first speech still observes its original earliest reader-frame cause.
+Source/domain/sequence reset rotates the channel before admitting any successor,
+invalidates queued old ordinary causes and discards the triggering stale frame.
+Hardware epoch checks cannot be bypassed by Runtime input-cause promotion.
+Source receipts now bind ndarray interpretation/rates/ranges/identities as well
+as bytes; changed interpretation and prefix copies fail before native entry.
+Safe per-run source/verifier unavailable metrics are latched and effect-free.
+
+Nine-file fake gate214passed3.18s; prior adapter iteration87/1 then210/1 were
+fixture/endpoint-boundary findings documented in ADR0262 and corrected. Scoped
+Ruff/docs/whitespace are checked on the frozen successor. No native model,
+recording inference, mic/playback device or profile activation ran in this lane.
+Parent owns combined effectful qualification, real-frame VAD diagnostics,
+recording benchmark and final full logic gate before landing.

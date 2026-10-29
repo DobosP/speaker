@@ -225,10 +225,8 @@ def test_worker_unavailable_or_unentered_busy_is_visible_and_never_publishes(sta
 def test_candidate_copy_cannot_replace_full_source_with_a_prefix():
     registry,channel,cand=candidate()
     prefix=cand.asr_pcm[:8].copy();prefix.setflags(write=False)
-    forged=replace(cand,asr_pcm=prefix)
-    worker,votes=worker_for(registry,Voter())
-    try:assert not worker.submit(forged) and votes==[]
-    finally:assert worker.close(1)
+    with pytest.raises(ValueError,match="altered complete STOP candidate"):
+        replace(cand,asr_pcm=prefix)
 
 
 def test_one_entered_call_and_latest_pending_keep_entered_pcm_until_native_return():
@@ -503,3 +501,30 @@ def test_replay_complete_rejects_prefix_count_and_live_origin_before_flush():
     collector.feed(frame(registry,0,voiced=True))
     assert collector.complete_replay_source_on_owner(8) is None
     assert collector.close()
+
+
+@pytest.mark.parametrize("change",["sample_rate","gate_sample_rate","boundary","origin","source_start"])
+def test_sealed_candidate_cannot_replace_pcm_interpretation_or_source_metadata(change):
+    _,_,result=candidate()
+    replacements={"sample_rate":8000,"gate_sample_rate":48000,
+        "boundary":StopBoundaryKind.ASR_ENDPOINT,"origin":object(),"source_start":999}
+    with pytest.raises(ValueError,match="altered complete STOP candidate"):
+        replace(result,**{change:replacements[change]})
+
+
+def test_readonly_array_dtype_reinterpretation_is_rejected_before_native_entry():
+    registry,_,result=candidate()
+    result.asr_pcm.dtype=np.int32
+    voter=Voter();worker,votes=worker_for(registry,voter)
+    try:
+        assert not worker.submit(result)
+        assert voter.calls==[] and votes==[]
+    finally:assert worker.close(1)
+
+
+def test_origin_swap_without_explicit_stable_source_envelope_invalidates_burst():
+    registry,_,decoder,collector=setup(initial=True)
+    collector.observe(frame(registry,0,voiced=True))
+    assert collector.observe(frame(registry,1,voiced=True,origin=object())) is None
+    assert decoder.retired==1 and collector.active_cause is None
+    assert collector.close_on_owner()

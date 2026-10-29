@@ -6,8 +6,9 @@ burst later, using its EARLIEST retained frame; quiet frames register nothing.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass, field
-from threading import Lock
+from threading import Lock, RLock
 
 
 @dataclass(frozen=True, eq=False, repr=False)
@@ -88,9 +89,12 @@ class InputCauseRegistry:
     ASR admission. Explicit arrivals/source resets replace the reader context.
     Eviction advances a replay floor, so evicted source integers cannot revive.
     """
-    def __init__(self, *, epoch: int = 0, max_causes: int = 64):
+    def __init__(self, *, epoch: int = 0, max_causes: int = 64, effect_lock=None):
         if type(epoch) is not int or epoch < 0 or type(max_causes) is not int or not 1 <= max_causes <= 1024:
             raise ValueError("invalid input cause limits")
+        if effect_lock is not None and not isinstance(effect_lock, type(RLock())):
+            raise TypeError("input cause effects require an owned RLock")
+        self._effect_lock = effect_lock if effect_lock is not None else nullcontext()
         self._owner = object()
         self.context_cell = ReaderContextCell(ReaderContext(epoch, 0, self._owner))
         self.observer = InputObservationPort(self)
@@ -151,13 +155,13 @@ class InputCauseRegistry:
                     self._floor = max(self._floor, removed.sequence)
 
     def _open_channel(self) -> SourceChannel:
-        with self._lock:
+        with self._effect_lock, self._lock:
             self._reset_locked(self.context_cell.value.epoch, keep_explicit=True)
             self._channel = SourceChannel(self._owner)
             return self._channel
 
     def _close_channel(self, channel: SourceChannel) -> None:
-        with self._lock:
+        with self._effect_lock, self._lock:
             if type(channel) is SourceChannel and channel is self._channel:
                 self._reset_locked(self.context_cell.value.epoch, keep_explicit=True)
                 self._channel = None
@@ -165,8 +169,9 @@ class InputCauseRegistry:
     def _register_audio(self, channel, captured_context, first_sequence):
         if type(first_sequence) is not int or first_sequence < 0:
             return None
-        with self._lock:
-            if channel is not self._channel or type(captured_context) is not ReaderContext:
+        with self._effect_lock, self._lock:
+            if (type(channel) is not SourceChannel or channel is not self._channel
+                or type(captured_context) is not ReaderContext):
                 return None
             key = (channel, captured_context, first_sequence)
             existing = self._keys.get(key)
@@ -185,7 +190,7 @@ class InputCauseRegistry:
 
     def reserve_explicit(self) -> SourceCause:
         """An actual typed/manual arrival immediately reserves its new barrier."""
-        with self._lock:
+        with self._effect_lock, self._lock:
             self._reset_locked(self.context_cell.value.epoch)
             context = self.context_cell.value
             cause = SourceCause(self._owner)
@@ -196,7 +201,7 @@ class InputCauseRegistry:
 
     def admit(self, cause: SourceCause) -> bool:
         """Admit an input cause, not a numeric runtime generation. Idempotent."""
-        with self._lock:
+        with self._effect_lock, self._lock:
             entry = self._valid_locked(cause)
             if entry is None or (self._admitted is not None and entry.order < self._admitted):
                 return False
@@ -205,7 +210,7 @@ class InputCauseRegistry:
 
     def claim_stop(self, cause: SourceCause) -> bool:
         """Consume once after runtime validates every other proof under its lock."""
-        with self._lock:
+        with self._effect_lock, self._lock:
             if not self._stop_current_locked(cause):
                 return False
             self._entries[cause].consumed = True
@@ -217,7 +222,7 @@ class InputCauseRegistry:
         Epoch always advances on a valid new epoch, even if preservation fails.
         The caller must not use a False preservation result as an admission.
         """
-        with self._lock:
+        with self._effect_lock, self._lock:
             if type(epoch) is not int or epoch <= self.context_cell.value.epoch:
                 return False
             entry = self._valid_locked(preserve_cause)

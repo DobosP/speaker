@@ -177,3 +177,45 @@ def test_audio_restart_does_not_drop_unrelated_reserved_typed_input():
 @pytest.mark.parametrize('capacity',[0,True,1.0,1025,10**100])
 def test_registry_capacity_is_a_fixed_finite_bound(capacity):
     with pytest.raises(ValueError):InputCauseRegistry(max_causes=capacity)
+
+
+def test_no_channel_or_forged_channel_cannot_register_admittable_observation():
+    from always_on_agent.input_causes import SourceChannel
+    registry=InputCauseRegistry(); port=registry.observer; context=port.context_cell.value
+    assert port.register_audio(None,context,1) is None
+    assert port.register_audio(SourceChannel(object()),context,1) is None
+    assert not registry._entries
+
+
+def test_effect_section_serializes_new_explicit_intent_without_losing_it():
+    from threading import RLock,Event,Thread
+    lock=RLock(); registry=InputCauseRegistry(effect_lock=lock); port=registry.observer
+    channel=port.open_channel(); context=port.context_cell.value
+    stop=port.register_audio(channel,context,10)
+    started=Event();done=Event();result=[]
+    def typed():
+        started.set(); result.append(registry.reserve_explicit()); done.set()
+    with lock:
+        assert registry.claim_stop(stop)
+        worker=Thread(target=typed);worker.start();assert started.wait(1)
+        assert not done.wait(.03)
+        assert registry.advance_epoch(1)
+    worker.join(1);assert not worker.is_alive() and done.is_set()
+    assert registry.admit(result[0]) and not registry.claim_stop(stop)
+
+
+def test_effect_section_withholds_observer_registration_and_never_retags_old_frames():
+    from threading import RLock,Event,Thread
+    lock=RLock();registry=InputCauseRegistry(effect_lock=lock);port=registry.observer
+    channel=port.open_channel();context=port.context_cell.value;stop=port.register_audio(channel,context,10)
+    started=Event();done=Event();result=[]
+    def observe():
+        started.set();result.append(port.register_audio(channel,context,20));done.set()
+    with lock:
+        assert registry.claim_stop(stop)
+        worker=Thread(target=observe);worker.start();assert started.wait(1)
+        assert not done.wait(.03)
+        assert registry.advance_epoch(1)
+    worker.join(1);assert not worker.is_alive() and done.is_set() and result==[None]
+    fresh=port.register_audio(channel,port.context_cell.value,21)
+    assert registry.admit(fresh)

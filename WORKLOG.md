@@ -1856,3 +1856,12 @@ corrected39 cases passed0.46s, then explicit-reset/capacity cases broadened to45
 Negative DTO checks now instantiate the valid original outside raises context.
 No native/model/device run or runtime activation. Protocol checkpoint is shared
 before separately reviewed strict Runtime/EventBus/Supervisor wiring.
+
+ADR0261 foundation follow-up: root source review closed None-channel identity
+minting before registration. A trusted optional terminal RLock serializes all
+mutating port/privileged operations with the owner's claim/effect section;
+read-only is_live uses only the registry lock and reader cell reads use neither.
+No callback/model/effect occurs under registry lock. Old queued contexts are
+not retagged; newer explicit reservation waits and remains admissible afterward.
+New source/linearization cases bring the foundation gate to48passed0.76s,
+Ruff/whitespace clean. Earlier45 is the pre-follow-up software receipt.

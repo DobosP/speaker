@@ -85,3 +85,27 @@ negative DTO cases now construct a valid source fixture before checking rejectio
 No model, audio device, capture, actual source authority, product policy or live
 behavior was exercised or enabled. Independent review and strict runtime/event
 wiring remain pending before any combined adoption.
+
+## Foundation source and effect synchronization follow-up
+
+Independent source review found that an uninitialized `channel=None` compared
+equal to the registry's absent channel and could mint an ordinary-admittable
+unbound observation. Registration now requires the exact issued SourceChannel
+type and current non-null identity before any lookup; None/forged channels
+abstain. This never qualified as a voice claim, and no runtime mode was enabled.
+
+The registry optionally accepts the runtime's trusted existing terminal RLock.
+Every mutation, including processor-side burst registration/source lifecycle,
+serializes effect-lock then short registry-lock. Thus a newer explicit
+reservation cannot enter between an older STOP claim and its epoch/cancellation
+commit and be silently cleared. It waits, then reserves its own fresh context.
+Old buffered frame contexts waiting across that epoch conservatively abstain;
+they are never retagged. Pure `is_live` takes only the short registry lock;
+reader cell access still takes neither lock. Producers must call mutating port
+methods outside collector/engine/model locks, then recheck their own source.
+No registry lock is held over a callback, model call or cancellation effect.
+
+The revised foundation/DTO gate passed **48 tests in0.76s**, with scoped Ruff
+and whitespace clean. Two barrier-controlled thread tests cover queued explicit
+intent preservation and observed stale-frame refusal across a held effect
+section. Runtime supplies the shared lock only in the future opt-in mode.

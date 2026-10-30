@@ -2115,3 +2115,34 @@ cadence100ms/no componentresets. No policy/model/threshold/runtime/output change
 Root staticGO; operator trilogy independently reviewed, with unmatched/duplicate
 proposalassignment explicitlyunqualified. Model run awaits prospectivefreeze
 androotgrant; no original/live/physical proof is manufactured by the fixture.
+
+## 2026-10-30 — continuous-source diagnostic remains unqualified
+
+Valid until: source/harness/profile/models/inputs/native binary changes — then treat as history.
+
+624a260 continuous-probe01 completed both repeats: generated public32 source
+agreements6/9, false0/23, unassigned0, duplicate0; strict9/9 quality fails.
+Unmodified original positives0/3, separately retained from SOURCE_COMPLETE
+effect evidence. No Runtime/output/mic/live evidence. Two public misses have
+no native VAD admission; one has real admission/release without canonical STOP.
+Mic positive has canonical observations but no release at actual EOF; Owner
+positives respectively release without canonical text and end open/empty.
+
+Continuous worker157.719s, peak693256192B, fixedCPU0,2/noGPU/audio/net,4GiB sampled
+bound; owners/worker/voter closed and processreaped. All pinned input/native
+binary/source/operator digests unchanged pre/post. Summary3012d949... and
+independent review40095c02... retain the failedquality verdict and earlier
+Ownerordinaryaccuracy/genericcancellation limits. Digest-label correction is
+versioned, no prior results overwritten. Logs/originals preserved; no historical
+raw artifact tree pruned;91GiB free before further experiments, reports2.1MiB.
+
+Next isolated research: exact cached Silero v4 CPU probability/parity observation
+and same-source Giga beam4/8 screen. Neither changes production profile guards,
+minimum ordinary speech duration, final consensus, silence proof or controls.
+
+Research source setup frozen: new raw Silero-v4 observer/parity module43 tests,
+separate strictly pinned beam4/8 research factory59 tests. Combined with prior
+continuous-probe fakes142pass4.48s. Root and independent static inference-only
+GO; no production changes, weights/inference/default activation or live test.
+Prospective CPU-only experimental inputs must bind this source and installed
+ORT/native binaries before inference; original files remain unmodified.

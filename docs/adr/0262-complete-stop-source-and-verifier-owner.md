@@ -213,3 +213,63 @@ source-level stale quiet rejection, same-cause own-barge full-PCM retention,
 revoked-continuation hold and registration-time explicit-input race recovery.
 Scoped Ruff/whitespace/docs checks pass. Product/native qualification remains
 pending and no recording inference or live/device test ran in this correction.
+
+## Continuous-source diagnostic result (2026-10-30)
+
+On624a260, both repeats of the separately declared generated public32 continuous
+stream produced **6/9 complete-source agreements and0/23 false agreements**.
+The predeclared9/9 requirement failed. This is a source/voter diagnostic, with
+no Runtime STOP effects, real microphone, output device or physical echo proof.
+The unmodified original three positive files produced0/3 source agreements in
+both repeats; the separate SOURCE_COMPLETE effect results remain unchanged.
+
+Two generated short commands had no native VAD admission or CONTROL stream;
+the third had VAD admission and a real release but no canonical STOP transcript.
+The original microphone STOP did have canonical observations, but its VAD burst
+remained open at the file's real end. One Owner positive completed without a
+canonical transcript; the other ended with an open burst and empty transcript.
+Thus not every miss can be attributed to missing trailing quiet. No original
+recording was padded, completed at EOF or assigned generated quiet.
+
+The two continuous streams took157.72s including real-source pacing; the owned
+process-tree peak was661.14MiB. CPU affinity0,2,4GiB sampled RSS bound, isolated
+network and absence of GPU/audio devices were verified. Native owners, workers
+and verifier leases closed and were reaped. Prospective/post-run input pins and
+independent accounting audit match; reports remain private under
+`logs/runs/stop-cpu-20261029/verified-policy/continuous-probe-01/`.
+The report hash is3bd86c0cbca033189abd5ed5cfb04a461d454c7e18419f1516b44d088256fb30;
+final independent review is40095c024e3b761b87c82c35e8a86ed1c1477480e9132551ea5fb0aca02c07e1.
+A versioned diagnostic corrected only a manifest-versus-PCM digest label;
+earlier evidence remains retained. Defaults and STOP authorization are unchanged.
+
+Follow-up research separates same-model raw Silero probability observation
+from beam4/8 decoding. Raw presence has no action authority and cannot be equated
+with proven silence; pre-admission, partial windows, hysteresis and forced
+duration must remain distinct. No production adoption follows from this plan.
+
+## Isolated onset and decoding research setup (2026-10-30)
+
+Two additive research modules leave production code and guards unchanged.
+`tools/raw_silero_v4_observer.py` binds the cached1,807,522-byte v4 model and exact
+512-sample/16k input,64-state h/c tensors and CPU-only sequential ORT1-thread
+session. It preserves incomplete real windows and earliest reader metadata,
+exposes explicit confidence/low-history/forced/uncertain states and separately
+emulates pinned native admission/outer-buffer decisions. It supplies no input
+cause, endpoint ticket, transcript, control proposal or Runtime authority.
+Parity compares native Boolean admission and queued-segment counts, not hidden
+native probability values; unknown EOF carry cannot prove quiet.
+
+`tools/verified_stop_beam_research.py` constructs an explicitly named CPU2 beam4
+or beam8 research recipe after all four Giga roles pass their existing pins.
+It attests actual provider/threads/model roles/features/decoding and absence of
+hints. Only max_active_paths may differ; the production factory still rejects8.
+Both modules fence owner/lifecycle failures and retain fixed error messages.
+
+The combined new-module/continuous-probe gate passed **142 tests in4.48s**;
+individual new gates were raw43 and beam59. Tests use fake inference plus empty
+installed API configuration metadata; no model weights ran. Independent static
+review permits isolated inference after this freeze, with no production
+integration approval. A future adapter must sticky-taint uncertainty through
+the affected burst, establish genuine initial low-probability quiet and reject
+every maximum-duration altered-threshold release. Final consensus, immutable
+PCM, speaker/floor/own-TTS/currentness and atomic Runtime claims stay unchanged.

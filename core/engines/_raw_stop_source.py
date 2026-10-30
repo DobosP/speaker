@@ -4,7 +4,7 @@ Potential prefixes remain owned until a proven boundary. No transcript repair,
 Runtime admission, playback effect, padding or EOF completion is provided here.
 """
 from __future__ import annotations
-from collections import deque
+from collections import deque, OrderedDict
 from dataclasses import dataclass, field, replace
 import hashlib
 import math
@@ -65,6 +65,11 @@ class RawSourceUnit:
     closed_geometry: tuple | None = field(default=None,repr=False)
     playback_anchor: object = field(default=None,repr=False)
     constraints: object = field(default=None,repr=False)
+    cause_sequence: int = 0
+    intent_at: float = 0.0
+    intent_source_start: int = 0
+    potential_sequence: int = 0
+    observed_end_sequence: int = 0
 
 @dataclass(frozen=True, slots=True)
 class _PlaybackAnchor:
@@ -80,6 +85,23 @@ class CapturedConstraints:
     speaker_required: bool = False
     barge_context: bool = False
     unavailable: bool = False
+
+_CAPTURE_REFERENCE_TOKEN=object()
+
+class CaptureReference:
+    """Opaque accepted-capture identity; no caller-provided numeric authority."""
+    __slots__=("_owner",)
+    def __init__(self,token,owner):
+        if token is not _CAPTURE_REFERENCE_TOKEN: raise TypeError("capture reference is producer-owned")
+        self._owner=owner
+    def __repr__(self): return "CaptureReference(<opaque>)"
+
+@dataclass(frozen=True,slots=True)
+class _CaptureFact:
+    sequence: int
+    reader: object = field(repr=False)
+    source_token: object = field(repr=False)
+    domain_token: object = field(repr=False)
 
 @dataclass(frozen=True, slots=True)
 class RawFrameAction:
@@ -106,7 +128,7 @@ class _ActionReceipt:
         self.prior_binding=tuple(_frame_binding(f) for f in self.preroll)
         self.cause=None if unit is None else unit.cause
         self.reader=None if unit is None else unit.reader
-        self.sequence=None if unit is None else unit.sequence
+        self.sequence=None if unit is None else unit.cause_sequence
         self.eligible=bool(unit and unit.eligible)
         self.positive=bool(unit and unit.positive)
         self.released=bool(unit and unit.released)
@@ -127,9 +149,12 @@ class _ProofState:
         low=p<=NEGATIVE
         quiescent=(quiescent_context and not self.tainted and not self.active and not self.pending
             and self.low>=MIN_SILENCE and low and not forced and not window.context_unknown)
+        fresh_potential=(quiescent_context and not self.tainted and not self.active and not self.pending
+            and self.low>=MIN_SILENCE and not forced and not window.context_unknown
+            and not window.context_mixed)
         uncertain=window.context_unknown or (window.context_mixed and not compatible and not quiescent)
         changed=(self.context is not None and window.first_context is not self.context
-            and not compatible and not quiescent)
+            and not compatible and not quiescent and not fresh_potential)
         self.context=window.first_context
         if uncertain or changed or forced: self.tainted=True; self.low=0
         if low and not uncertain and not changed and not forced: self.low+=WINDOW
@@ -164,6 +189,7 @@ class RawStopProducer:
         self._action_key=object()
         self._next_action=self._next_claim=0
         self._last_positive=self._last_release=self._last_clean_release=None
+        self._reference_key=object(); self._captures=OrderedDict(); self._last_reference=None
 
     def __repr__(self): return "RawStopProducer(<owned real source>)"
     @property
@@ -173,6 +199,10 @@ class RawStopProducer:
     @property
     def current_cause(self):
         with self._lock: return None if self._unit is None else self._unit.cause
+
+    @property
+    def last_capture_reference(self):
+        with self._lock: return None if self._closing or self._failed else self._last_reference
 
     def _owner_check(self):
         caller=threading.current_thread()
@@ -184,6 +214,8 @@ class RawStopProducer:
         # A caller must not get a chance to publish an old candidate while
         # unwinding a malformed physical input or retiring an old stream.
         self.observer.close_channel(self.channel)
+        with self._lock:
+            self._captures.clear(); self._last_reference=None; self._reference_key=object()
         raise RawSourceInputError(code)
 
     def bind_current_thread(self):
@@ -209,6 +241,11 @@ class RawStopProducer:
         self._quiescent_rollover=bool(unit is None and (self._ready or self._quiescent_rollover)
             and not self._prefix and not self._proof.tainted and not self._proof.active
             and not self._proof.pending and self._proof.low>=MIN_SILENCE)
+        if self._quiescent_rollover:
+            # Already-sealed physical quiet is acoustic DATA. Changing logical
+            # input ownership cannot erase it or change deterministic audio.
+            # Intent authority is separately bound at the first possible voice.
+            return
         self._ready=False; self._quiet=0; self._quiet_samples=0
         self._idle.clear(); self._idle_samples=0
         if unit is not None:
@@ -230,9 +267,10 @@ class RawStopProducer:
         # Keep their original chronological order, never a quiet-then-prefix splice.
         prior=tuple(sorted((*self._idle,*self._prefix),key=lambda f:f.sequence))
         first=self._prefix_overflow or (prior[0] if prior else frame)
+        intent=self._prefix_overflow or (self._prefix[0] if self._prefix else frame)
         # register_audio may acquire Runtime's terminal lock: no producer,
         # model, engine or generation lock is held here.
-        cause=self.observer.register_audio(self.channel,first.reader_context,first.sequence)
+        cause=self.observer.register_audio(self.channel,intent.reader_context,intent.sequence)
         if type(cause) is not SourceCause: cause=None
         first_at=float(first.origin.first_speech_at)
         voice_at=float(frame.origin.first_speech_at)
@@ -242,13 +280,16 @@ class RawStopProducer:
             for a,b in zip(prior,prior[1:]))
         eligible=bool(self._ready and contiguous and not self._proof.tainted and self._prefix_overflow is None
             and cause is not None and self._source_current(first))
-        unit=RawSourceUnit(cause,first.reader_context,first.sequence,first.origin,prior,
+        unit=RawSourceUnit(cause,intent.reader_context,first.sequence,first.origin,prior,
             first_at,voice_at,observed_end,eligible,
             samples=sum(f.asr_pcm.size for f in prior),gate_samples=sum(f.gate_pcm.size for f in prior),
             source_start=first.source_start,source_end=prior[-1].source_end if prior else frame.source_start,
             end_sequence=prior[-1].sequence if prior else frame.sequence-1,
-            source_token=first.source_token,domain_token=first.domain_token)
-        unit.playback_anchor=_PlaybackAnchor(cause,first.origin,first.reader_context,frame.origin,
+            source_token=first.source_token,domain_token=first.domain_token,
+            cause_sequence=intent.sequence,intent_at=float(intent.origin.first_speech_at),
+            intent_source_start=intent.source_start,potential_sequence=frame.sequence,
+            observed_end_sequence=latest.sequence)
+        unit.playback_anchor=_PlaybackAnchor(cause,first.origin,intent.reader_context,frame.origin,
             not self._prefix and self._prefix_overflow is None)
         for item in (*prior,frame,*constraint_frames): self._constraints_add(unit,item.origin)
         for item in prior:
@@ -293,7 +334,8 @@ class RawStopProducer:
         frame=replace(pending.frame,voiced=proof.potential)
         unit=self._unit
         if (unit is None and proof.quiet
-            and frame.reader_context is not self.observer.context_cell.value):
+            and frame.reader_context is not self.observer.context_cell.value
+            and not self._ready and not self._quiescent_rollover):
             # Physical quiet remains DATA, but old reader context cannot become
             # new-source preroll or one of its three fresh quiet frames.
             self._quiet=0; self._quiet_samples=0
@@ -319,6 +361,7 @@ class RawStopProducer:
             action=self._action(frame,proof,unit,ending)
             if ending:
                 unit.closed=True
+                unit.observed_end_sequence=unit.end_sequence
                 unit.closed_geometry=(unit.sequence,unit.end_sequence,unit.source_start,unit.source_end,
                     unit.samples,unit.gate_samples,unit.asr_hash.hexdigest(),unit.gate_hash.hexdigest())
                 with self._lock: self._unit=None
@@ -395,6 +438,12 @@ class RawStopProducer:
         if frame.asr_pcm.size!=frame.gate_pcm.size: self._input_error("raw_source_domain")
         start=self._input_samples; self._input_samples+=int(frame.asr_pcm.size)
         self._pending.append(_Pending(frame,start,self._input_samples)); self._last=frame
+        with self._lock:
+            reference=CaptureReference(_CAPTURE_REFERENCE_TOKEN,self._reference_key)
+            self._captures[reference]=_CaptureFact(frame.sequence,frame.reader_context,frame.source_token,frame.domain_token)
+            while len(self._captures)>256: self._captures.popitem(last=False)
+            self._last_reference=reference
+            if self._unit is not None: self._unit.observed_end_sequence=frame.sequence
         if len(self._pending)>128 or sum(p.end-p.start for p in self._pending)>2*self.config.max_frame_samples+WINDOW:
             self._input_error("raw_source_defer_bound")
         windows=self.raw.feed(frame.gate_pcm,context=frame.reader_context)
@@ -428,8 +477,23 @@ class RawStopProducer:
     def cause_for_speech(self,clock):
         if type(clock) not in (int,float) or not math.isfinite(clock) or clock<0: return None
         with self._lock:
-            matches=[u.cause for u in self._units if u.first_at<=clock<math.nextafter(u.end_at,-math.inf)]
+            matches=[u.cause for u in self._units if u.intent_at<=clock<math.nextafter(u.end_at,-math.inf)]
         return matches[0] if len(matches)==1 else None
+
+    def cause_for_capture(self,reference):
+        with self._lock:
+            if (type(reference) is not CaptureReference or reference._owner is not self._reference_key
+                or self._closing or self._failed): return None
+            fact=self._captures.get(reference)
+            if fact is None: return None
+            units=[u for u in self._units if u.cause_sequence<=fact.sequence<=u.observed_end_sequence
+                and fact.source_token is u.source_token and fact.domain_token is u.domain_token]
+            return units[0].cause if len(units)==1 else None
+
+    def cause_reader_for(self,cause,origin):
+        with self._lock:
+            units=[u for u in self._units if u.cause is cause and u.origin is origin]
+            return units[0].reader if len(units)==1 else None
 
     def candidate_current(self,candidate):
         if type(candidate) is not CompletedStopCandidate: return False
@@ -479,6 +543,7 @@ class RawStopProducer:
         self._action_key=object()
         self._next_action=self._next_claim=0
         self._last_positive=self._last_release=self._last_clean_release=None
+        self._reference_key=object(); self._captures.clear(); self._last_reference=None
 
     def request_close(self): self._closing=True; self.raw.request_close()
     def close(self):
@@ -487,6 +552,7 @@ class RawStopProducer:
         if clean:
             self._pending.clear(); self._windows.clear(); self._idle.clear(); self._prefix.clear()
             self._units.clear(); self._unit=None; self._recent_quiet.clear(); self._last=None; self._prefix_overflow=None
+            self._captures.clear(); self._last_reference=None
         return clean
     def fail(self): self._failed=True; self.request_close()
     def snapshot(self):

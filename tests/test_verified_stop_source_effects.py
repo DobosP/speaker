@@ -513,11 +513,18 @@ def test_continuous_v3_two_stops_keep_model_and_source_continuous_with_only_real
         assert s.engine._streaming_decode_owner is owner
         assert len({a["capture_epoch"] for a in value["attempts"]}) == 1
         assert len({a["capture_generation"] for a in value["attempts"]}) == 1
-        assert len({a["captured_playback_generation"] for a in value["attempts"]}) == 2
+        assert (
+            len({a["first_potential_playback_generation"] for a in value["attempts"]})
+            == 2
+        )
         assert all(
-            a["captured_playback_generation"] > 0
-            and a["captured_playback_generation"]
+            a["first_potential_playback_generation"] > 0
+            and a["first_potential_playback_generation"]
             == a["current_playback_generation_before_callback"]
+            for a in value["attempts"]
+        )
+        assert all(
+            a["audio_origin_playback_generation"] == a["captured_playback_generation"]
             for a in value["attempts"]
         )
         assert not s.engine._stop_speaking.is_set()
@@ -820,8 +827,6 @@ def test_finite_DSP_overshoot_is_owned_bit_exact_without_clipping():
     assert np.max(np.abs(owned)) > 1 and not owned.flags.writeable
 
 
-
-
 @pytest.mark.parametrize(
     "pcm",
     [
@@ -840,3 +845,490 @@ def test_source_input_still_refuses_nonfinite_wrong_dtype_shape_or_size(pcm):
 
     with pytest.raises(SourceEffectError, match="source_effect_PCM"):
         _owned_pcm(pcm)
+
+
+@pytest.mark.parametrize(
+    "decoded,voted,tail,canonical,candidate,outcome,applied",
+    [
+        ("ordinary", "stop", True, False, False, None, False),
+        ("", "stop", True, False, False, None, False),
+        ("stop", "ordinary", True, True, True, "not_stop", False),
+        ("stop", "stop", True, True, True, "confirmed", True),
+        ("stop", "stop", False, True, None, None, False),
+    ],
+)
+def test_numeric_journal_covers_no_candidate_veto_effect_and_open_original_EOF(
+    decoded, voted, tail, canonical, candidate, outcome, applied
+):
+    import hashlib
+    import json
+
+    s = session(decoded, voted)
+    data = clip(tail=tail)
+    try:
+        value = s.replay_source(data, paced=False)
+        journal = value["source_unit_journal"]
+        assert not journal["overflow"] and journal["observer_error_types"] == []
+        assert len(journal["units"]) == 1
+        row = journal["units"][0]
+        assert row["Giga_nonempty"] is bool(decoded)
+        assert row["Giga_canonical_STOP"] is canonical
+        assert row["Giga_budget_complete"] is True
+        assert row["Giga_covers_owned_PCM"] is True
+        assert row["candidate_created"] is candidate
+        assert row["worker_outcome"] == outcome
+        assert row["Runtime_callback_entered"] is applied
+        assert row["semantic_STOP_APPLIED"] is applied
+        assert (
+            row["owned_ASR_sha256"]
+            == hashlib.sha256(
+                data[row["source_start_sample"] : row["source_end_sample"]].tobytes()
+            ).hexdigest()
+        )
+        assert row["owned_ASR_sha256"] == row["decoder_ASR_sha256"]
+        assert row["completed"] is tail
+        if outcome == "not_stop":
+            assert row["voter_status"] == "decoded"
+            assert row["voter_canonical_STOP"] is False
+            assert row["publisher_wrapper_returned"] is None
+        if applied:
+            assert row["publisher_wrapper_returned"] is True
+            assert row["actual_publisher_entered"] is True
+            assert row["actual_publisher_returned"] is True
+            assert row["Runtime_returned"] is True
+        forbidden = {
+            "raw_text",
+            "full_text",
+            "verifier_text",
+            "transcript",
+            "raw_sha256",
+        }
+        assert not forbidden.intersection(row)
+        json.dumps(journal)  # numeric/scalar JSON only; no retained model/proof objects
+    finally:
+        s.close()
+
+
+@pytest.mark.parametrize("raw", [False, True])
+@pytest.mark.parametrize(
+    "decoded,voted", [("stop", "stop"), ("ordinary", "stop"), ("stop", "ordinary")]
+)
+def test_journal_ON_OFF_preserves_model_calls_PCM_effects_and_input_epochs(
+    raw, decoded, voted
+):
+    calls = []
+    outcomes = []
+    for enabled in (False, True):
+        records = []
+
+        class CountStream(Stream):
+            def accept_waveform(self, rate, pcm):
+                records.append(("accept", rate, pcm.tobytes()))
+                return super().accept_waveform(rate, pcm)
+
+        class CountNative(Native):
+            def create_stream(self):
+                records.append(("stream",))
+                return CountStream()
+
+            def is_ready(self, stream):
+                records.append(("ready",))
+                return super().is_ready(stream)
+
+            def get_result(self, stream):
+                records.append(("result",))
+                return super().get_result(stream)
+
+            def reset(self, stream):
+                records.append(("retire",))
+                return super().reset(stream)
+
+        class CountVerifier(Verifier):
+            def warm(self):
+                records.append(("warm",))
+                return super().warm()
+
+            def try_transcribe_warmed(self, pcm, rate, **kwargs):
+                from tools.verified_stop_effects import pump_until
+
+                # Test-only scheduling barrier: the existing quiet boundary
+                # already produced this vote. Make the ON/OFF scheduler state
+                # deterministic; no EOF completion or extra PCM is introduced.
+                assert s.engine._source_eof_observed.wait(2)
+                assert pump_until(
+                    s.runtime,
+                    lambda: bool(
+                        s.provider.seed is not None
+                        and s.engine.held_output._ticket is not None
+                        and s.engine.held_output._ticket.started_sent
+                    ),
+                    2,
+                )
+                records.append(("voter", rate, pcm.tobytes()))
+                return super().try_transcribe_warmed(pcm, rate, **kwargs)
+
+        cfg = SherpaConfig(
+            sample_rate=16000,
+            block_sec=0.1,
+            provider="cpu",
+            asr_num_threads=2,
+            asr_stop_confirmation="complete_source_v1",
+            asr_stop_observer="silero_raw_v4" if raw else "",
+            asr_decoding_method="modified_beam_search",
+            asr_max_active_paths=4,
+            barge_word_cut_require_speaker=False,
+            speaker_gate_input=False,
+        )
+        s = SourceEffectSession(
+            cfg,
+            recognizer_factory=lambda _cfg: CountNative(decoded),
+            verifier_factory=lambda _cfg: CountVerifier(voted),
+            vad_factory=None if raw else lambda _engine: Vad(),
+            raw_factory=(lambda _engine: Raw()) if raw else None,
+            journal_enabled=enabled,
+        )
+        data = np.concatenate(
+            [
+                np.zeros(24000, dtype="float32"),
+                np.full(8000, 0.1, dtype="float32"),
+                np.zeros(24000, dtype="float32"),
+            ]
+        )
+        try:
+            value = s.replay_source(data, paced=False)
+            calls.append(records)
+            outcomes.append(
+                (
+                    value["input_epoch_at_start"],
+                    value["input_epoch_at_end"],
+                    [
+                        (
+                            a["source_start_sample"],
+                            a["source_end_sample"],
+                            a["runtime_applied"],
+                            a["semantic_STOP_APPLIED_observed"],
+                            a["exact_seed_null_cut"],
+                            a["input_epoch_before"],
+                            a["input_epoch_after"],
+                        )
+                        for a in value["attempts"]
+                    ],
+                    value["stray_verified_stop_events"],
+                )
+            )
+            if enabled:
+                assert value["source_unit_journal"]["units"]
+                assert not value["source_unit_journal"]["observer_error_types"]
+            else:
+                assert value["source_unit_journal"]["units"] == []
+        finally:
+            s.close()
+    assert calls[0] == calls[1]
+    assert outcomes[0] == outcomes[1]
+
+
+def test_journal_decoder_port_preserves_exact_observation_stream_and_PCM_identity(
+    monkeypatch,
+):
+    from core.engines import _sherpa_verified_stop as core
+    from core.engines._verified_stop import DecoderObservation
+    from tools.verified_stop_source_effects import _SourceJournal
+
+    stream, retired = object(), object()
+    pcm = np.ones(1600, dtype="float32")
+    observation = DecoderObservation("stop", True, False)
+    calls = []
+
+    class Decoder:
+        def __init__(self, owner):
+            self.owner = owner
+
+        def new_stream(self):
+            calls.append("new")
+            return stream
+
+        def feed(self, actual_stream, actual_pcm, rate):
+            assert actual_stream is stream and actual_pcm is pcm and rate == 16000
+            calls.append("feed")
+            return observation
+
+        def retire_stream(self, actual_stream):
+            assert actual_stream is stream
+            calls.append("retire")
+            return retired
+
+    monkeypatch.setattr(core, "_ControlDecoder", Decoder)
+    journal = _SourceJournal(NS(_source_delivered=0, _source_wall_start=0.0))
+    owner = object()
+    port = journal.decoder_factory(owner)
+    assert port.owner is owner
+    assert port.new_stream() is stream
+    assert port.feed(stream, pcm, 16000) is observation
+    assert port.retire_stream(stream) is retired
+    assert calls == ["new", "feed", "retire"]
+    assert not journal.failed
+
+
+def test_journal_worker_ports_return_exact_objects_and_never_recheck_predicates(
+    monkeypatch,
+):
+    from core.engines import _verified_stop as core
+    from tools.verified_stop_source_effects import _SourceJournal
+
+    calls = []
+    decoded = EndpointTryResult(
+        EndpointTryStatus.DECODED, SenseVoiceResult("stop", 0.1)
+    )
+    marker, candidate, vote = (
+        object(),
+        NS(source_start=0, source_end=1600, start_sequence=1, end_sequence=1),
+        None,
+    )
+    vote = NS(candidate=candidate)
+    pcm = np.ones(1600, dtype="float32")
+
+    def is_current():
+        return True
+
+    class Worker:
+        def __init__(self, verifier, observer, current, publish, report):
+            self.verifier, self.current, self.publish = verifier, current, publish
+
+        def _vote(self, serial, actual):
+            return NS(value="not_stop")
+
+        def submit(self, actual):
+            return marker
+
+    class Verifier:
+        def try_transcribe_warmed(self, actual, rate, **kwargs):
+            assert actual is pcm and kwargs["is_current"] is is_current
+            calls.append("verifier")
+            return decoded
+
+    def current(actual):
+        assert actual is candidate
+        calls.append("current")
+        return marker
+
+    def publish(actual):
+        assert actual is vote
+        calls.append("publish")
+        return marker
+
+    monkeypatch.setattr(core, "StopVerifierWorker", Worker)
+    journal = _SourceJournal(NS(_source_delivered=0, _source_wall_start=0.0))
+    ordinal = journal._new()
+    journal._geometry[(0, 1600, 1, 1)] = ordinal
+    journal._local.unit = ordinal
+    worker = journal.worker_factory(Verifier(), None, current, publish, None)
+    assert (
+        worker.verifier.try_transcribe_warmed(pcm, 16000, is_current=is_current)
+        is decoded
+    )
+    assert worker.current(candidate) is marker
+    assert worker.publish(vote) is marker
+    assert worker.submit(candidate) is marker
+    assert calls == ["verifier", "current", "publish"]
+    assert (
+        journal.snapshot()["units"][0]["predicate_observations"][
+            "worker_source_current"
+        ]["unknown"]
+        == 1
+    )
+    assert journal.snapshot()["units"][0]["publisher_wrapper_returned"] is None
+    assert not journal.failed
+
+
+@pytest.mark.parametrize("failure", ["overflow", "callback"])
+def test_journal_overflow_or_observer_error_refuses_infrastructure_without_a_vote(
+    failure,
+):
+    from tools.verified_stop_source_effects import SourceEffectError
+
+    s = session("ordinary", "stop")
+    journal = s.engine._source_journal
+    if failure == "overflow":
+        journal.MAX_EVENTS = 1
+    else:
+
+        def broken(*args, **kwargs):
+            raise RuntimeError("private observer detail must not be retained")
+
+        journal._update = broken
+    try:
+        with pytest.raises(SourceEffectError, match="source_effect_processor_failed"):
+            s.replay_source(clip(), paced=False)
+        assert journal.failed
+        assert not s._attempts
+        value = journal.snapshot()
+        assert "private observer detail" not in str(value)
+        assert (
+            value["overflow"]
+            if failure == "overflow"
+            else value["observer_error_types"]
+        )
+    finally:
+        with pytest.raises(SourceEffectError, match="retained_or_failed_owner"):
+            s.close()
+        assert s.engine.source_lifecycle_receipt()["all_closed"]
+
+
+@pytest.mark.parametrize("has_A_fields", [False, True])
+def test_journal_distinguishes_AUDIO_and_INTENT_anchors_and_missing_fields(
+    has_A_fields,
+):
+    import hashlib
+    from tools.verified_stop_source_effects import _SourceJournal
+
+    # Scalar-only old/new ABI fixtures, never production source/proof objects.
+    unit = NS(
+        sequence=4,
+        source_start=1600,
+        source_end=3200,
+        end_sequence=4,
+        eligible=False,
+        tainted=True,
+        positive=True,
+        released=True,
+        closed=True,
+        cause=None,
+        reader=NS(epoch=3, barrier=30),
+        samples=1600,
+        origin=NS(context=NS(input_observation=NS(epoch=2, barrier=20))),
+        asr_hash=hashlib.sha256(b"source"),
+        gate_hash=hashlib.sha256(b"gate"),
+    )
+    if has_A_fields:
+        unit.cause_sequence = 6
+        unit.intent_source_start = 2400
+        unit.intent_at = 10.15
+        unit.potential_sequence = 7
+        unit.observed_end_sequence = 9
+    journal = _SourceJournal(NS(_source_delivered=3200, _source_wall_start=10.0))
+    ordinal = journal._raw(unit)
+    row = journal.snapshot()["units"][ordinal]
+    assert (
+        row["source_start_sample"] == 1600
+        and row["raw_unit"]["audio_first_sequence"] == 4
+    )
+    assert row["raw_unit"]["audio_origin_reader_epoch"] == 2
+    assert row["raw_unit"]["intent_reader_epoch"] == 3
+    assert row["raw_unit"]["A_anchor_fields_available"] is has_A_fields
+    assert row["raw_unit"]["cause_sequence"] == (6 if has_A_fields else None)
+    assert row["raw_unit"]["intent_source_start"] == (2400 if has_A_fields else None)
+    assert row["raw_unit"]["potential_sequence"] == (7 if has_A_fields else None)
+    assert row["raw_unit"]["observed_end_sequence"] == (9 if has_A_fields else None)
+    assert row["Giga_nonempty"] is None and row["Giga_covers_owned_PCM"] is False
+    assert not journal.failed
+
+
+def test_journal_preserves_exact_decoder_construction_exception(monkeypatch):
+    from core.engines import _sherpa_verified_stop as core
+    from tools.verified_stop_source_effects import _SourceJournal
+
+    original_error = RuntimeError("private model error is never retained")
+    calls = []
+
+    class Decoder:
+        def __init__(self, owner):
+            pass
+
+        def new_stream(self):
+            calls.append("new")
+            raise original_error
+
+    monkeypatch.setattr(core, "_ControlDecoder", Decoder)
+    journal = _SourceJournal(NS(_source_delivered=0, _source_wall_start=0.0))
+    with pytest.raises(RuntimeError) as caught:
+        journal.decoder_factory(object()).new_stream()
+    assert caught.value is original_error and calls == ["new"]
+    value = journal.snapshot()
+    assert len(value["units"]) == 1
+    assert (
+        value["units"][0]["events"][0]["stage"] == "decoder_stream_construction_error"
+    )
+    assert "private model error" not in str(value)
+
+
+def test_journal_lookup_faults_still_delegate_publish_submit_vote_once(monkeypatch):
+    from core.engines import _verified_stop as core
+    from tools.verified_stop_source_effects import _SourceJournal
+
+    marker = object()
+    outcome = NS(value="not_stop")
+    calls = []
+
+    class Worker:
+        def __init__(self, verifier, observer, current, publish, report):
+            self._publish = publish
+
+        def _vote(self, serial, candidate):
+            calls.append("vote")
+            return outcome
+
+        def submit(self, candidate):
+            calls.append("submit")
+            return marker
+
+    def publish(vote):
+        calls.append("publish")
+        return marker
+
+    def broken(*args):
+        raise RuntimeError("private lookup failure")
+
+    monkeypatch.setattr(core, "StopVerifierWorker", Worker)
+    journal = _SourceJournal(NS(_source_delivered=0, _source_wall_start=0.0))
+    worker = journal.worker_factory(None, None, lambda candidate: True, publish, None)
+    journal._candidate = broken
+    candidate = object()
+    assert worker._publish(NS(candidate=candidate)) is marker
+    assert worker.submit(candidate) is marker
+    assert worker._vote(1, candidate) is outcome
+    assert calls == ["publish", "submit", "vote"]
+    assert journal.failed and "private lookup failure" not in str(journal.snapshot())
+
+
+def test_journal_Runtime_lookup_fault_is_infrastructure_but_preserves_real_STOP():
+    from tools.verified_stop_source_effects import SourceEffectError
+
+    s = session()
+
+    def broken(*args):
+        raise RuntimeError("private admission lookup failure")
+
+    s.engine._source_journal.admission_context = broken
+    try:
+        with pytest.raises(SourceEffectError, match="processor_failed"):
+            s.replay_source(clip(), paced=True)
+        assert s.engine._source_journal.failed
+        assert len(s._attempts) == 1
+        attempt = s._attempts[0]
+        assert attempt["accepted"] is True and attempt["semantic_at"] is not None
+        assert attempt["seed"].cancel.is_set()
+    finally:
+        with pytest.raises(SourceEffectError, match="retained_or_failed_owner"):
+            s.close()
+        assert s.engine.source_lifecycle_receipt()["all_closed"]
+
+
+def test_journal_reset_does_not_erase_new_collector_installation_failure():
+    from tools.verified_stop_source_effects import SourceEffectError
+
+    s = session("ordinary", "stop")
+
+    def broken(*args):
+        raise RuntimeError("private installation failure")
+
+    s.engine._source_journal.install_collector = broken
+    try:
+        with pytest.raises(SourceEffectError, match="processor_failed"):
+            s.replay_source(clip(), paced=False)
+        assert s.engine._source_journal.failed
+        assert s.engine._source_journal.snapshot()["observer_error_types"]
+        assert not s._attempts
+    finally:
+        with pytest.raises(SourceEffectError, match="retained_or_failed_owner"):
+            s.close()
+        assert s.engine.source_lifecycle_receipt()["all_closed"]

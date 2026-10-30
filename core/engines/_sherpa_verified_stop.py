@@ -290,9 +290,10 @@ class SherpaVerifiedStopSource:
             if context.speak_generation!=speak:
                 preserved=getattr(self._observer,"is_preserved",None)
                 stopped=getattr(engine,"_stop_speaking",None)
+                cause_reader=self._raw.cause_reader_for(cause,origin)
                 if (speak!=context.speak_generation+1 or stopped is None or not stopped.is_set()
                     or not self._raw.origin_bound(cause,origin)
-                    or not callable(preserved) or not preserved(cause,original_context.input_observation)):
+                    or cause_reader is None or not callable(preserved) or not preserved(cause,cause_reader)):
                     return False
                 with engine._gen_lock:
                     if (engine._speak_gen!=speak or engine._playback_generation!=playback
@@ -588,6 +589,17 @@ class SherpaVerifiedStopSource:
             matches = [entry[0] for entry in self._intervals
                 if entry[1] <= first_speech_at < math.nextafter(entry[2], -math.inf)]
             return matches[0] if len(matches)==1 and not self._closing else None
+
+    @property
+    def last_capture_reference(self):
+        with self._lock:
+            if self._closing or self._raw is None: return None
+        return self._raw.last_capture_reference
+
+    def cause_for_capture(self,reference):
+        with self._lock:
+            if self._closing or self._raw is None: return None
+        return self._raw.cause_for_capture(reference)
 
     def reset_on_owner(self):
         self._check_owner()

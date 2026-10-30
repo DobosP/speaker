@@ -123,6 +123,673 @@ class _RawObservationTap:
         return windows  # no reconstruction, reordering, filtering or proof/classifier mutation
 
 
+class _SourceJournal:
+    """Bounded numbers only, with exact delegation and no authority of its own.
+
+    All callable ports below are observation wrappers. They invoke their saved
+    original exactly once and return the identical object/value. No predicate
+    is reevaluated to explain an outcome. Errors/overflow invalidate benchmark
+    infrastructure after the delegated call, never manufacture a control vote.
+    """
+
+    MAX_UNITS = 2048
+    MAX_EVENTS = 64
+
+    def __init__(self, engine, enabled=True):
+        self.engine, self.enabled = engine, enabled
+        self._lock = threading.Lock()
+        self._local = threading.local()
+        self.reset()
+
+    def reset(self):
+        with self._lock:
+            self._rows, self._streams, self._raw_units, self._geometry = [], {}, {}, {}
+            self._errors = []
+            self._overflow = False
+        self._local.unit = None
+        self._local.last_stream_unit = None
+
+    @property
+    def failed(self):
+        with self._lock:
+            return bool(self._errors or self._overflow)
+
+    def _safe(self, operation):
+        if not self.enabled:
+            return None
+        try:
+            return operation()
+        except Exception as error:
+            with self._lock:
+                if len(self._errors) < 8:
+                    self._errors.append(type(error).__name__)
+            return None
+
+    def _new(self):
+        with self._lock:
+            if len(self._rows) >= self.MAX_UNITS:
+                self._overflow = True
+                return None
+            row = {
+                "unit_ordinal": len(self._rows),
+                "events": [],
+                "source_start_sample": None,
+                "source_end_sample": None,
+                "owned_samples": None,
+                "owned_ASR_sha256": None,
+                "owned_gate_sha256": None,
+                "Giga_nonempty": None,
+                "Giga_canonical_STOP": None,
+                "Giga_text_length": None,
+                "Giga_budget_complete": None,
+                "Giga_native_eou": None,
+                "Giga_covers_owned_PCM": None,
+                "decoder_feed_calls": 0,
+                "decoder_samples": 0,
+                "decoder_ASR_sha256": None,
+                "candidate_created": None,
+                "completed": False,
+                "raw_unit": None,
+                "first_potential_playback_context": None,
+                "predicate_observations": {},
+                "voter_status": None,
+                "voter_attempt_counts": {},
+                "voter_canonical_STOP": None,
+                "voter_nonempty": None,
+                "voter_text_length": None,
+                "worker_outcome": None,
+                "publisher_wrapper_returned": None,
+                "actual_publisher_entered": False,
+                "actual_publisher_returned": None,
+                "Runtime_callback_entered": False,
+                "Runtime_returned": None,
+                "semantic_STOP_APPLIED": False,
+            }
+            self._rows.append(row)
+            return row["unit_ordinal"]
+
+    def _event(self, unit, stage, **values):
+        if unit is None:
+            return
+        with self._lock:
+            row = self._rows[unit]
+            if len(row["events"]) >= self.MAX_EVENTS:
+                self._overflow = True
+                return
+            row["events"].append(
+                {
+                    "stage": stage,
+                    "source_prefix_samples": self.engine._source_delivered,
+                    "wall_seconds": time.perf_counter()
+                    - self.engine._source_wall_start,
+                    **values,
+                }
+            )
+
+    def _update(self, unit, **values):
+        if unit is not None:
+            with self._lock:
+                self._rows[unit].update(values)
+
+    def _predicate(self, unit, stage, result):
+        if unit is None:
+            return
+        observed = result if type(result) is bool else None
+        with self._lock:
+            counts = self._rows[unit]["predicate_observations"].setdefault(
+                stage, {"calls": 0, "true": 0, "false": 0, "unknown": 0, "last": None}
+            )
+            counts["calls"] += 1
+            counts[
+                "unknown" if observed is None else "true" if observed else "false"
+            ] += 1
+            counts["last"] = observed
+            first_false = observed is False and counts["false"] == 1
+        if first_false:
+            self._event(unit, stage, returned=False)
+
+    def _coverage(self, unit):
+        if unit is not None:
+            with self._lock:
+                row = self._rows[unit]
+                row["Giga_covers_owned_PCM"] = (
+                    row["owned_samples"] is not None
+                    and row["decoder_samples"] == row["owned_samples"]
+                    and row["decoder_ASR_sha256"] == row["owned_ASR_sha256"]
+                )
+
+    def _raw(self, unit):
+        key = (id(unit), unit.sequence, unit.source_start)
+        ordinal = self._raw_units.get(key)
+        if ordinal is None:
+            ordinal = self._new()
+            if ordinal is not None:
+                self._raw_units[key] = ordinal
+        self._update(
+            ordinal,
+            raw_unit={
+                "eligible": unit.eligible,
+                "tainted": unit.tainted,
+                "positive": unit.positive,
+                "released": unit.released,
+                "closed": unit.closed,
+                "cause_present": unit.cause is not None,
+                "intent_reader_epoch": unit.reader.epoch,
+                "intent_reader_barrier": unit.reader.barrier,
+                "audio_origin_reader_epoch": unit.origin.context.input_observation.epoch,
+                "audio_origin_reader_barrier": unit.origin.context.input_observation.barrier,
+                "A_anchor_fields_available": all(
+                    hasattr(unit, name)
+                    for name in (
+                        "cause_sequence",
+                        "intent_source_start",
+                        "intent_at",
+                        "potential_sequence",
+                        "observed_end_sequence",
+                    )
+                ),
+                "cause_sequence": getattr(unit, "cause_sequence", None),
+                "intent_source_start": getattr(unit, "intent_source_start", None),
+                "intent_at": getattr(unit, "intent_at", None),
+                "potential_sequence": getattr(unit, "potential_sequence", None),
+                "observed_end_sequence": getattr(unit, "observed_end_sequence", None),
+                "audio_first_sequence": unit.sequence,
+                "last_sequence": unit.end_sequence,
+            },
+            source_start_sample=unit.source_start,
+            source_end_sample=unit.source_end,
+            owned_samples=unit.samples,
+            owned_ASR_sha256=unit.asr_hash.hexdigest(),
+            owned_gate_sha256=unit.gate_hash.hexdigest(),
+        )
+        self._coverage(ordinal)
+        return ordinal
+
+    def _candidate(self, candidate):
+        key = (
+            candidate.source_start,
+            candidate.source_end,
+            candidate.start_sequence,
+            candidate.end_sequence,
+        )
+        return self._geometry.get(key)
+
+    def _geometry_for(self, unit, frames):
+        if unit is None or not frames:
+            return
+        asr, gate = hashlib.sha256(), hashlib.sha256()
+        samples = 0
+        for frame in frames:
+            asr.update(frame.asr_pcm.tobytes())
+            gate.update(frame.gate_pcm.tobytes())
+            samples += frame.asr_pcm.size
+        key = (
+            frames[0].source_start,
+            frames[-1].source_end,
+            frames[0].sequence,
+            frames[-1].sequence,
+        )
+        self._geometry[key] = unit
+        self._update(
+            unit,
+            source_start_sample=key[0],
+            source_end_sample=key[1],
+            owned_samples=int(samples),
+            owned_ASR_sha256=asr.hexdigest(),
+            owned_gate_sha256=gate.hexdigest(),
+        )
+        self._coverage(unit)
+
+    def decoder_factory(self, owner):
+        from core.engines._sherpa_verified_stop import _ControlDecoder
+
+        journal, original = self, _ControlDecoder(owner)
+
+        class Decoder:
+            def __getattr__(self, name):
+                return getattr(original, name)
+
+            def new_stream(self):
+                unit = getattr(journal._local, "unit", None)
+                if unit is None:
+                    unit = journal._safe(journal._new)
+                journal._local.last_stream_unit = unit
+                try:
+                    stream = original.new_stream()
+                except BaseException as error:
+                    error_type = type(error).__name__
+                    journal._safe(
+                        lambda: journal._event(
+                            unit,
+                            "decoder_stream_construction_error",
+                            error_type=error_type,
+                        )
+                    )
+                    raise
+
+                def record():
+                    if unit is not None:
+                        journal._streams[id(stream)] = (unit, hashlib.sha256())
+                        journal._event(unit, "decoder_stream_created")
+
+                journal._safe(record)
+                return stream
+
+            def feed(self, stream, pcm, sample_rate):
+                observation = original.feed(stream, pcm, sample_rate)
+
+                def record():
+                    from always_on_agent.stop_admission import canonical_stop
+
+                    unit, digest = journal._streams[id(stream)]
+                    digest.update(pcm.tobytes())
+                    with journal._lock:
+                        row = journal._rows[unit]
+                        row["decoder_feed_calls"] += 1
+                        row["decoder_samples"] += int(pcm.size)
+                    journal._update(
+                        unit,
+                        decoder_ASR_sha256=digest.hexdigest(),
+                        Giga_nonempty=bool(observation.full_text),
+                        Giga_canonical_STOP=canonical_stop(observation.full_text),
+                        Giga_text_length=min(len(observation.full_text), 4097),
+                        Giga_budget_complete=observation.budget_complete,
+                        Giga_native_eou=observation.native_eou,
+                    )
+
+                journal._safe(record)
+                return observation
+
+            def retire_stream(self, stream):
+                return original.retire_stream(stream)
+
+        return Decoder()
+
+    def install_collector(self, collector):
+        if not self.enabled:
+            return
+        complete, invalidate = collector._complete, collector.invalidate
+
+        def active():
+            entry = self._streams.get(id(collector._stream))
+            if entry is not None:
+                return entry[0]
+            unit = getattr(self._local, "unit", None)
+            return (
+                unit
+                if unit is not None
+                else (
+                    getattr(self._local, "last_stream_unit", None)
+                    if collector._frames
+                    else None
+                )
+            )
+
+        def completed(boundary):
+            unit = self._safe(active)
+            self._safe(lambda: self._geometry_for(unit, collector._frames))
+            result = complete(boundary)
+
+            def record():
+                self._update(unit, candidate_created=result is not None, completed=True)
+                self._event(
+                    unit,
+                    "collector_complete",
+                    candidate_created=result is not None,
+                    boundary=boundary.value,
+                )
+
+            self._safe(record)
+            return result
+
+        def invalidated(reason="invalid_source"):
+            unit = self._safe(active)
+            self._safe(lambda: self._geometry_for(unit, collector._frames))
+            result = invalidate(reason)
+            self._safe(
+                lambda: self._event(
+                    unit,
+                    "collector_invalidated",
+                    reason=reason
+                    if reason
+                    in {
+                        "gap",
+                        "trim",
+                        "fold",
+                        "domain",
+                        "budget",
+                        "overflow",
+                        "decode",
+                        "invalid_source",
+                        "cause_stale",
+                    }
+                    else "unknown",
+                )
+            )
+            return result
+
+        collector._complete, collector.invalidate = completed, invalidated
+        source_current = collector._source_current
+
+        def observed_current(frame):
+            result = source_current(frame)
+            self._safe(
+                lambda: self._predicate(active(), "collector_source_current", result)
+            )
+            return result
+
+        collector._source_current = observed_current
+        if hasattr(collector, "consume"):
+            consume = collector.consume
+
+            def consumed(action):
+                unit = (
+                    None
+                    if action.unit is None
+                    else self._safe(lambda: self._raw(action.unit))
+                )
+                previous = getattr(self._local, "unit", None)
+                self._local.unit = unit
+                try:
+                    result = consume(action)
+                finally:
+                    self._local.unit = previous
+
+                def record():
+                    if action.unit is not None:
+                        self._raw(action.unit)
+                        if action.end:
+                            self._event(
+                                unit,
+                                "raw_unit_end",
+                                candidate_created=result is not None,
+                                proof_invalid=action.proof.invalid,
+                                proof_forced=action.proof.forced,
+                                proof_quiet=action.proof.quiet,
+                            )
+                            self._update(
+                                unit,
+                                completed=True,
+                                candidate_created=result is not None,
+                            )
+
+                self._safe(record)
+                return result
+
+            collector.consume = consumed
+
+    def worker_factory(self, verifier, observer, source_current, publish, report):
+        from core.engines._verified_stop import StopVerifierWorker
+
+        journal = self
+
+        class Verifier:
+            def try_transcribe_warmed(self, pcm, rate, **kwargs):
+                result = verifier.try_transcribe_warmed(pcm, rate, **kwargs)
+
+                def record():
+                    from always_on_agent.stop_admission import canonical_stop
+
+                    unit = getattr(journal._local, "unit", None)
+                    value = result.value
+                    text = getattr(value, "text", None)
+                    if unit is not None:
+                        with journal._lock:
+                            counts = journal._rows[unit]["voter_attempt_counts"]
+                            counts[result.status.value] = (
+                                counts.get(result.status.value, 0) + 1
+                            )
+                    journal._update(
+                        unit,
+                        voter_status=result.status.value,
+                        voter_canonical_STOP=canonical_stop(text)
+                        if type(text) is str
+                        else None,
+                        voter_nonempty=bool(text) if type(text) is str else None,
+                        voter_text_length=min(len(text), 4097)
+                        if type(text) is str
+                        else None,
+                    )
+
+                journal._safe(record)
+                return result
+
+        def current(candidate):
+            result = source_current(candidate)
+            journal._safe(
+                lambda: journal._predicate(
+                    journal._candidate(candidate), "worker_source_current", result
+                )
+            )
+            return result
+
+        def published(vote):
+            unit = journal._safe(lambda: journal._candidate(vote.candidate))
+            actual = getattr(publish, "__self__", None) is journal.engine
+            journal._safe(lambda: journal._event(unit, "publisher_wrapper_entered"))
+            if actual:
+                journal._safe(
+                    lambda: journal._update(unit, actual_publisher_entered=True)
+                )
+                journal._safe(lambda: journal._event(unit, "actual_publisher_entered"))
+            result = publish(vote)
+            journal._safe(
+                lambda: journal._update(
+                    unit,
+                    publisher_wrapper_returned=result if type(result) is bool else None,
+                )
+            )
+            journal._safe(
+                lambda: journal._event(
+                    unit,
+                    "publisher_wrapper_returned",
+                    returned=result if type(result) is bool else None,
+                )
+            )
+            if actual:
+                journal._safe(
+                    lambda: journal._update(
+                        unit,
+                        actual_publisher_returned=result
+                        if type(result) is bool
+                        else None,
+                    )
+                )
+                journal._safe(
+                    lambda: journal._event(
+                        unit,
+                        "actual_publisher_returned",
+                        returned=result if type(result) is bool else None,
+                    )
+                )
+            return result
+
+        worker = StopVerifierWorker(Verifier(), observer, current, published, report)
+        vote, submit = worker._vote, worker.submit
+
+        def voted(serial, candidate):
+            unit = journal._safe(lambda: journal._candidate(candidate))
+            previous = getattr(journal._local, "unit", None)
+            journal._local.unit = unit
+            try:
+                result = vote(serial, candidate)
+            finally:
+                journal._local.unit = previous
+            journal._safe(lambda: journal._update(unit, worker_outcome=result.value))
+            return result
+
+        def submitted(candidate):
+            unit = journal._safe(lambda: journal._candidate(candidate))
+            result = submit(candidate)
+            journal._safe(
+                lambda: journal._event(
+                    unit,
+                    "worker_submit",
+                    returned=result if type(result) is bool else None,
+                )
+            )
+            return result
+
+        worker._vote, worker.submit = voted, submitted
+        return worker
+
+    def install_publisher(self, helper):
+        if not self.enabled:
+            return
+        original = helper._publisher
+
+        def published(vote):
+            unit = self._safe(lambda: self._candidate(vote.candidate))
+            self._safe(lambda: self._update(unit, actual_publisher_entered=True))
+            self._safe(lambda: self._event(unit, "actual_publisher_entered"))
+            result = original(vote)
+            self._safe(
+                lambda: self._update(
+                    unit,
+                    actual_publisher_returned=result if type(result) is bool else None,
+                )
+            )
+            self._safe(
+                lambda: self._event(
+                    unit,
+                    "actual_publisher_returned",
+                    returned=result if type(result) is bool else None,
+                )
+            )
+            return result
+
+        helper._publisher = published
+        source_current = helper.is_current
+
+        def current(candidate):
+            result = source_current(candidate)
+            self._safe(
+                lambda: self._predicate(
+                    self._candidate(candidate), "publisher_source_current", result
+                )
+            )
+            return result
+
+        helper.is_current = current
+        if helper._raw is not None:
+            covered = helper._captured_constraints_covered
+
+            def constraints(*args, **kwargs):
+                result = covered(*args, **kwargs)
+                self._safe(
+                    lambda: self._predicate(
+                        getattr(self._local, "unit", None),
+                        "captured_constraints_covered",
+                        result,
+                    )
+                )
+                return result
+
+            helper._captured_constraints_covered = constraints
+            playback = helper._raw.playback_origin_for
+
+            def anchor(*args, **kwargs):
+                result = playback(*args, **kwargs)
+
+                def record():
+                    unit = getattr(self._local, "unit", None)
+                    self._predicate(
+                        unit, "playback_origin_available", result is not None
+                    )
+                    if result is not None:
+                        context = result.context
+                        self._update(
+                            unit,
+                            first_potential_playback_context={
+                                "playback_generation": context.playback_generation,
+                                "speak_generation": context.speak_generation,
+                                "reader_epoch": context.input_observation.epoch,
+                                "reader_barrier": context.input_observation.barrier,
+                            },
+                        )
+
+                self._safe(record)
+                return result
+
+            helper._raw.playback_origin_for = anchor
+
+    def finish_owner(self, collector):
+        entry = self._streams.get(id(collector._stream))
+        unit = (
+            entry[0]
+            if entry is not None
+            else getattr(self._local, "last_stream_unit", None)
+        )
+        self._geometry_for(unit, collector._frames)
+        raw_unit = getattr(collector, "_unit", None)
+        if raw_unit is not None:
+            self._raw(raw_unit)
+        producer = self.engine._verified_stop_source._raw
+        pending_unit = None if producer is None else producer._unit
+        if pending_unit is not None:
+            # A potential in the last unclassified real window may not have
+            # produced a consume action. Observe it without completing EOF.
+            self._raw(pending_unit)
+
+    def admission_context(self, start, end):
+        with self._lock:
+            row = next(
+                (
+                    row
+                    for row in self._rows
+                    if row["source_start_sample"] == start
+                    and row["source_end_sample"] == end
+                ),
+                None,
+            )
+            value = None if row is None else row["first_potential_playback_context"]
+            return None if value is None else dict(value)
+
+    def runtime(self, result, returned=None, semantic=False):
+        # Called by the pre-existing Runtime callback/event observation hooks.
+        with self._lock:
+            unit = next(
+                (
+                    r["unit_ordinal"]
+                    for r in self._rows
+                    if r["source_start_sample"] is not None
+                    and r["source_start_sample"] == result[0]
+                    and r["source_end_sample"] == result[1]
+                ),
+                None,
+            )
+        self._update(unit, Runtime_callback_entered=True)
+        self._event(
+            unit,
+            "semantic_STOP_APPLIED"
+            if semantic
+            else "Runtime_callback_returned"
+            if returned is not None
+            else "Runtime_callback_entered",
+            returned=returned if type(returned) is bool else None,
+        )
+        if returned is not None:
+            self._update(
+                unit, Runtime_returned=returned if type(returned) is bool else None
+            )
+        if semantic:
+            self._update(unit, semantic_STOP_APPLIED=True)
+
+    def snapshot(self):
+        import copy
+
+        with self._lock:
+            return {
+                "enabled": self.enabled,
+                "units": copy.deepcopy(self._rows),
+                "overflow": self._overflow,
+                "observer_error_types": list(self._errors),
+                "fine_rejection_reason_if_unobserved": None,
+                "max_units": self.MAX_UNITS,
+                "max_events_per_unit": self.MAX_EVENTS,
+            }
+
+
 class SourceEffectEngine(SherpaOnnxEngine):
     """Real engine authority with one managed source-only decoder owner.
 
@@ -139,7 +806,10 @@ class SourceEffectEngine(SherpaOnnxEngine):
         verifier_factory=None,
         vad_factory=None,
         raw_factory=None,
+        journal_enabled=True,
     ):
+        if type(journal_enabled) is not bool:
+            raise SourceEffectError("source_effect_journal_setting")
         if (
             not asr_only
             or cfg.sample_rate != RATE
@@ -174,6 +844,7 @@ class SourceEffectEngine(SherpaOnnxEngine):
         self._source_close_proof = None
         self._source_eof_observed = threading.Event()
         self._source_speaker_guard = None
+        self._source_journal = _SourceJournal(self, journal_enabled)
 
     def _wake_source(self):
         try:
@@ -228,6 +899,11 @@ class SourceEffectEngine(SherpaOnnxEngine):
                 raise SourceEffectError("source_effect_verifier_missing")
             self._final_verifier.warm()
             kwargs = {"source_kind": AcousticSource.SCRIPTED}
+            if self._source_journal.enabled:
+                kwargs.update(
+                    decoder_factory=self._source_journal.decoder_factory,
+                    worker_factory=self._source_journal.worker_factory,
+                )
             if vad is not None:
                 kwargs["vad_factory"] = vad
             if self.config.asr_stop_observer == "silero_raw_v4":
@@ -247,6 +923,21 @@ class SourceEffectEngine(SherpaOnnxEngine):
             elif raw is not None:
                 raise SourceEffectError("source_effect_unselected_raw_factory")
             self._verified_stop_source = SherpaVerifiedStopSource(self, **kwargs)
+            if self._source_journal.enabled:
+                helper = self._verified_stop_source
+                original_bind = helper.bind_decoder
+
+                def observed_bind(owner):
+                    result = original_bind(owner)
+                    self._source_journal._safe(
+                        lambda: self._source_journal.install_collector(
+                            helper._collector
+                        )
+                    )
+                    return result
+
+                helper.bind_decoder = observed_bind
+                self._source_journal.install_publisher(helper)
             session = self._claim_streaming_decode_session()
             if session is None:
                 raise SourceEffectError("source_effect_decode_ownership")
@@ -373,6 +1064,7 @@ class SourceEffectEngine(SherpaOnnxEngine):
                             raise SourceEffectError("source_effect_prior_vote_busy")
                         self._feeding_source_start = 0
                         helper.reset_on_owner()
+                        self._source_journal.reset()
                         if self._raw_tap is not None:
                             self._raw_tap.windows.clear()
                         self._stream_in.generation += 1
@@ -478,6 +1170,11 @@ class SourceEffectEngine(SherpaOnnxEngine):
             self._cb.on_heartbeat()
             processing += time.perf_counter() - at
         # Exact last frame only: no EOF completion, tail, padding or extra quiet.
+        self._source_journal._safe(
+            lambda: self._source_journal.finish_owner(
+                self._verified_stop_source._collector
+            )
+        )
         eof = self._verified_stop_source.snapshot()
         self._source_eof_observed.set()  # observation only; never feeds/completes a source
         if not self._verified_stop_source.wait_idle(5):
@@ -545,6 +1242,7 @@ class SourceEffectEngine(SherpaOnnxEngine):
             "collector_uncertain": bool(collector.get("uncertain")),
             "worker_error": bool((worker.get("counts") or {}).get("error")),
             "source_or_verifier_unavailable": bool(self._source_health_metrics),
+            "source_journal_failed": self._source_journal.failed,
         }
         return {"healthy": not any(failures.values()), "failures": failures}
 
@@ -611,6 +1309,7 @@ class SourceEffectSession(ProductEffectSession):
         vad_factory=None,
         raw_factory=None,
         public_output=PUBLIC_HELD_OUTPUT,
+        journal_enabled=True,
     ):
         if type(public_output) is not str or not 0 < len(public_output) <= 4096:
             raise SourceEffectError("source_effect_public_output")
@@ -635,6 +1334,7 @@ class SourceEffectSession(ProductEffectSession):
                     verifier_factory=factories[1],
                     vad_factory=factories[2],
                     raw_factory=factories[3],
+                    journal_enabled=journal_enabled,
                 )
 
         super().__init__(
@@ -692,7 +1392,16 @@ class SourceEffectSession(ProductEffectSession):
                 point = None if base is None or type(value) is not int else base + value
                 return point if point is not None and start <= point <= end else None
 
+            admission = self.engine._source_journal._safe(
+                lambda: self.engine._source_journal.admission_context(start, end)
+            )
             attempt = {
+                "first_potential_playback_generation": None
+                if admission is None
+                else admission["playback_generation"],
+                "first_potential_reader_epoch": None
+                if admission is None
+                else admission["reader_epoch"],
                 "start_sample": start,
                 "end_sample": end,
                 "last_positive_window_end_sample": owned_anchor(
@@ -740,7 +1449,15 @@ class SourceEffectSession(ProductEffectSession):
                     result.input_cause, len(self._cause_ordinals)
                 )
                 self._attempts.append(attempt)
+            self.engine._source_journal._safe(
+                lambda: self.engine._source_journal.runtime((start, end))
+            )
             accepted = prior.on_verified_stop_result(result) is True
+            self.engine._source_journal._safe(
+                lambda: self.engine._source_journal.runtime(
+                    (start, end), returned=accepted
+                )
+            )
             with self._attempt_lock:
                 attempt["accepted"] = accepted
                 attempt["after_epoch"] = self.runtime.supervisor.input_epoch
@@ -768,6 +1485,11 @@ class SourceEffectSession(ProductEffectSession):
                 self._stray_stop_events += 1
             else:
                 pending["semantic_at"] = time.perf_counter()
+                self.engine._source_journal._safe(
+                    lambda: self.engine._source_journal.runtime(
+                        (pending["start_sample"], pending["end_sample"]), semantic=True
+                    )
+                )
 
     def _observe_trace(self, stage, at):
         if stage == "task_cancel_observed" and self.provider.seed is not None:
@@ -915,8 +1637,19 @@ class SourceEffectSession(ProductEffectSession):
                         ],
                         "capture_generation": item["capture_generation"],
                         "boundary": item["boundary"],
+                        # Compatibility field is the full AUDIO origin. Raw A
+                        # admission uses the separately observed intent anchor.
                         "captured_playback_generation": item[
                             "captured_playback_generation"
+                        ],
+                        "audio_origin_playback_generation": item[
+                            "captured_playback_generation"
+                        ],
+                        "first_potential_playback_generation": item[
+                            "first_potential_playback_generation"
+                        ],
+                        "first_potential_reader_epoch": item[
+                            "first_potential_reader_epoch"
                         ],
                         "current_playback_generation_before_callback": item[
                             "current_playback_generation_before_callback"
@@ -966,6 +1699,7 @@ class SourceEffectSession(ProductEffectSession):
             "scope": "scripted_transport_actual_source_end_Runtime",
             **value,
             "attempts": attempts,
+            "source_unit_journal": self.engine._source_journal.snapshot(),
             "stray_verified_stop_events": stray,
             "rearm_audit": list(self._rearm_audit),
             "effect_trace": trace,

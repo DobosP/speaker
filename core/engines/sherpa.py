@@ -22,7 +22,7 @@ from always_on_agent.acoustic import (
     AcousticLineage,
     AcousticSource,
 )
-from always_on_agent.input_causes import SourceCause
+from always_on_agent.input_causes import InputObservationPort, SourceCause
 from always_on_agent.speech_analyzer import exact_control_class
 
 if TYPE_CHECKING:
@@ -254,6 +254,8 @@ class _ConfirmedBargeHandoff:
     speech_end_at: float
     expires_at: float
     capture_generation: int
+    input_cause: SourceCause | None = field(default=None,repr=False)
+    input_cause_bound: bool = False
 
 
 @dataclass(frozen=True)
@@ -2657,6 +2659,8 @@ class SherpaOnnxEngine(AudioEngine):
         # leaving an unbounded boolean that a later unrelated onset could inherit.
         self._confirm_handoff_stream_live: bool = False
         self._confirm_handoff_pending: Optional[_ConfirmedBargeHandoff] = None
+        self._confirm_input_cause: SourceCause | None = None
+        self._confirm_input_cause_bound = False
         self._confirm_primary_pcm: list[np.ndarray] = []
         self._confirm_alternate_pcm: list[np.ndarray] = []
         self._confirm_primary_samples: int = 0
@@ -2694,6 +2698,8 @@ class SherpaOnnxEngine(AudioEngine):
         # second-pass recognizer, floor gate, and speaker-ID see the same pre-roll.
         self._word_cut_candidate_pcm: deque = deque()
         self._word_cut_candidate_samples: int = 0
+        self._word_cut_candidate_input_cause: SourceCause | None = None
+        self._word_cut_candidate_input_bound = False
         self._word_cut_candidate_observed_samples: int = 0
         self._word_cut_speaker_last_decision_observed_samples: int = 0
         self._word_cut_candidate_speaker_authorized: bool = False
@@ -2701,6 +2707,7 @@ class SherpaOnnxEngine(AudioEngine):
         self._word_cut_vad_preroll_samples: int = 0
         self._word_cut_pending_pcm: deque = deque()
         self._word_cut_pending_samples: int = 0
+        self._word_cut_pending_input_cause: SourceCause | None = None
         self._word_cut_pending_offline_recovery: bool = False
         self._word_cut_last_replay_ok: bool = False
         # A natural reply boundary is not permission to bypass the four-word
@@ -4505,6 +4512,8 @@ class SherpaOnnxEngine(AudioEngine):
         *,
         speech_at: float,
         speech_end_at: float,
+        input_cause: SourceCause | None = None,
+        input_cause_bound: bool = False,
     ) -> bool:
         """Atomically publish bounded confirmed PCM against capture stop.
 
@@ -4540,6 +4549,8 @@ class SherpaOnnxEngine(AudioEngine):
                 )
                 or 0
             ),
+            input_cause=input_cause,
+            input_cause_bound=input_cause_bound,
         )
         epoch = getattr(self._capture_callback_context, "epoch", None)
         if epoch is None:
@@ -4600,10 +4611,17 @@ class SherpaOnnxEngine(AudioEngine):
         speech_start_at: Optional[float] = None,
         capture_epoch: Optional[int] = None,
         diagnostic_span=None,
+        input_cause: SourceCause | None = None,
+        input_cause_bound: bool = False,
     ) -> bool:
         tracker = self._acoustic_turn_tracker
         acoustic = None
         revision = 0
+        raw_cause_mode=getattr(self.config,"asr_stop_observer","")=="silero_raw_v4"
+        # Snapshot at the capture-side trigger, never inside a later callback.
+        captured_cause=(input_cause if input_cause_bound else self._captured_input_cause()) if raw_cause_mode else None
+        if raw_cause_mode and not self._raw_input_cause_is_live(captured_cause):
+            return False
 
         def publish_barge() -> None:
             # Publication is one admitted capture effect.  A stale epoch must
@@ -4639,6 +4657,7 @@ class SherpaOnnxEngine(AudioEngine):
                         revision=revision,
                         detected_at=detected_at,
                         input_cause=(
+                            captured_cause if raw_cause_mode else
                             getattr(self, "_verified_stop_source", None).cause_for_speech(speech_start_at)
                             if getattr(self, "_verified_stop_source", None) is not None else None
                         ),
@@ -4651,6 +4670,22 @@ class SherpaOnnxEngine(AudioEngine):
             publish_barge,
             capture_epoch=capture_epoch,
         )
+
+    def _captured_input_cause(self):
+        """Resolve only the actual accepted capture reference at onset."""
+        source=getattr(self,"_verified_stop_source",None)
+        context=getattr(self,"_capture_callback_context",None)
+        reference=getattr(context,"input_capture_reference",None)
+        query=getattr(source,"cause_for_capture",None)
+        if reference is None or not callable(query): return None
+        cause=query(reference)
+        return cause if type(cause) is SourceCause else None
+
+    def _raw_input_cause_is_live(self,cause):
+        """Negative preclaim fence; never substitute a newer capture cause."""
+        observer=getattr(self._cb,"input_observer",None)
+        return (type(cause) is SourceCause and type(observer) is InputObservationPort
+            and observer.is_live(cause))
 
     def _emit_command_callback(
         self,
@@ -9800,6 +9835,7 @@ class SherpaOnnxEngine(AudioEngine):
         )
         try:
             while self._running.is_set():
+                self._capture_callback_context.input_capture_reference=None
                 if effects_admitted:
                     self._leave_capture_effects()
                     effects_admitted = False
@@ -10244,6 +10280,8 @@ class SherpaOnnxEngine(AudioEngine):
                 effects_admitted = True
                 if verified_source is not None:
                     verified_source.observe(captured, block_context, asr_input_samples, samples)
+                    if getattr(self.config,"asr_stop_observer","")=="silero_raw_v4":
+                        self._capture_callback_context.input_capture_reference=verified_source.last_capture_reference
 
                 diagnostic_frame_span = None
                 if self._recorder is not None or self._diagnostic_bundle is not None:
@@ -10994,6 +11032,7 @@ class SherpaOnnxEngine(AudioEngine):
                     pending_offline_recovery = bool(
                         self._word_cut_pending_offline_recovery
                     )
+                    pending_input_cause=getattr(self,"_word_cut_pending_input_cause",None)
                     pending_samples = self._splice_word_cut_preroll(
                         pending_primary,
                         pending_alternate,
@@ -11021,6 +11060,8 @@ class SherpaOnnxEngine(AudioEngine):
                             speech_end_at=handoff_end_at,
                             offline_recovery_authorized=(pending_offline_recovery),
                         )
+                        if getattr(self.config,"asr_stop_observer","")=="silero_raw_v4":
+                            segment.bind_input_cause(pending_input_cause)
                         acoustic_turn.ensure_started(segment.first_speech_at)
                     self._wc_reply_active = False
                     self._emit_word_cut_funnel()
@@ -11071,6 +11112,8 @@ class SherpaOnnxEngine(AudioEngine):
                                 speech_at=confirm_handoff.speech_at,
                                 speech_end_at=confirm_handoff.speech_end_at,
                             )
+                            if getattr(self.config,"asr_stop_observer","")=="silero_raw_v4":
+                                segment.bind_input_cause(confirm_handoff.input_cause if confirm_handoff.input_cause_bound else None)
                             acoustic_turn.ensure_started(segment.first_speech_at)
                             log.debug(
                                 "normal ASR adopted confirmed barge PCM: %d ms",
@@ -11107,6 +11150,8 @@ class SherpaOnnxEngine(AudioEngine):
                                     numeric_value=float(pause),
                                 )
                         if first_vad_onset:
+                            if getattr(self.config,"asr_stop_observer","")=="silero_raw_v4":
+                                segment.bind_input_cause(self._captured_input_cause())
                             acoustic_turn.ensure_started(segment.first_speech_at)
                             if diagnostic_frame_span is not None:
                                 self._bind_diagnostic_span(
@@ -11535,6 +11580,7 @@ class SherpaOnnxEngine(AudioEngine):
                         pending_terminal_acoustic = final_acoustic
                         pending_terminal_revision = final_revision
                         final_input_cause = (
+                            segment.input_cause if getattr(self.config,"asr_stop_observer","")=="silero_raw_v4" else
                             verified_source.cause_for_speech(segment.first_speech_at)
                             if verified_source is not None else None
                         )
@@ -11834,6 +11880,7 @@ class SherpaOnnxEngine(AudioEngine):
         self._clear_word_cut_vad_preroll()
         self._word_cut_pending_pcm.clear()
         self._word_cut_pending_samples = 0
+        self._word_cut_pending_input_cause = None
         self._word_cut_pending_offline_recovery = False
         self._clear_word_cut_tail_stage()
         self._wc_reply_active = False
@@ -11900,6 +11947,7 @@ class SherpaOnnxEngine(AudioEngine):
         self._clear_word_cut_vad_preroll()
         self._word_cut_pending_pcm.clear()
         self._word_cut_pending_samples = 0
+        self._word_cut_pending_input_cause = None
         self._word_cut_pending_offline_recovery = False
         self._clear_word_cut_tail_stage()
         self._wc_reply_active = False
@@ -12004,6 +12052,7 @@ class SherpaOnnxEngine(AudioEngine):
         self._clear_word_cut_vad_preroll()
         self._word_cut_pending_pcm.clear()
         self._word_cut_pending_samples = 0
+        self._word_cut_pending_input_cause = None
         self._word_cut_pending_offline_recovery = False
         self._clear_word_cut_tail_stage()
         self._wc_reply_active = False
@@ -14460,6 +14509,12 @@ class SherpaOnnxEngine(AudioEngine):
                 "barge-confirm trigger rejected: invalid clock or work-bound math"
             )
             return
+        raw_cause_mode=getattr(self.config,"asr_stop_observer","")=="silero_raw_v4"
+        input_cause=self._captured_input_cause() if raw_cause_mode else None
+        if raw_cause_mode and not self._raw_input_cause_is_live(input_cause):
+            # A partial raw-model window is not yet an observed input. Defer
+            # without ducking, opening a window, or claiming playback state.
+            return
         at = float(now)
         try:
             with self._gen_lock:
@@ -14478,6 +14533,8 @@ class SherpaOnnxEngine(AudioEngine):
             return
         self._confirm_handoff_stream_live = False
         self._confirm_handoff_pending = None
+        self._confirm_input_cause=input_cause
+        self._confirm_input_cause_bound=raw_cause_mode
         self._confirm_primary_pcm.clear()
         self._confirm_alternate_pcm.clear()
         self._confirm_primary_samples = 0
@@ -14541,6 +14598,16 @@ class SherpaOnnxEngine(AudioEngine):
         confirms alone. Window expired with no evidence -> restore volume, reset
         the stream (drop any echo it was fed), arm the retry suppress, teach the
         DTD charts the window's (verified-echo) levels, and keep speaking (False)."""
+        if (getattr(self.config,"asr_stop_observer","")=="silero_raw_v4"
+            and (not getattr(self,"_confirm_input_cause_bound",False)
+                or not self._raw_input_cause_is_live(getattr(self,"_confirm_input_cause",None)))):
+            self._end_barge_confirm()
+            try:
+                recognizer.reset(stream)
+            except Exception as exc:
+                if isinstance(recognizer,SherpaStreamingDecodeOwner):
+                    raise _BargeConfirmContinuityFault("confirm input source reset failed") from exc
+            return False
         if not self._barge_confirm_origin_is_current() or (
             control_effect_guard is not None and not control_effect_guard()
         ):
@@ -14756,6 +14823,15 @@ class SherpaOnnxEngine(AudioEngine):
                 if self._confirm_audio_ended_at is not None
                 else at
             )
+            if (getattr(self.config,"asr_stop_observer","")=="silero_raw_v4"
+                and not self._raw_input_cause_is_live(getattr(self,"_confirm_input_cause",None))):
+                self._end_barge_confirm()
+                try:
+                    recognizer.reset(stream)
+                except Exception as exc:
+                    if isinstance(recognizer,SherpaStreamingDecodeOwner):
+                        raise _BargeConfirmContinuityFault("confirm revoked input reset failed") from exc
+                return False
             claim = self._claim_barge_confirm_if_current(now=at)
             if claim is None:
                 self._end_barge_confirm()
@@ -14768,6 +14844,8 @@ class SherpaOnnxEngine(AudioEngine):
                         ) from exc
                     pass
                 return False
+            handoff_input_cause=getattr(self,"_confirm_input_cause",None)
+            handoff_input_bound=getattr(self,"_confirm_input_cause_bound",False)
             self._end_barge_confirm()
             log.info("barge-in confirmed by speech: %r", new_text[:80])
             try:
@@ -14785,6 +14863,7 @@ class SherpaOnnxEngine(AudioEngine):
                     speech_start_at=handoff_start,
                     capture_epoch=capture_epoch,
                     diagnostic_span=diagnostic_span,
+                    **({"input_cause":handoff_input_cause,"input_cause_bound":True} if handoff_input_bound else {}),
                 ):
                     return False
                 # The confirm-window audio is already IN the stream: the user's
@@ -14795,6 +14874,7 @@ class SherpaOnnxEngine(AudioEngine):
                     handoff_alternate,
                     speech_at=handoff_start,
                     speech_end_at=handoff_end,
+                    **({"input_cause":handoff_input_cause,"input_cause_bound":True} if handoff_input_bound else {}),
                 ):
                     return False
                 return True
@@ -14842,6 +14922,8 @@ class SherpaOnnxEngine(AudioEngine):
         self._confirm_playback_generation = None
         self._confirm_handoff_stream_live = False
         self._confirm_handoff_pending = None
+        self._confirm_input_cause=None
+        self._confirm_input_cause_bound=False
         self._confirm_primary_pcm.clear()
         self._confirm_alternate_pcm.clear()
         self._confirm_primary_samples = 0
@@ -14888,6 +14970,8 @@ class SherpaOnnxEngine(AudioEngine):
     ) -> None:
         """Discard the current playback-time speech-burst PCM (capture thread)."""
         self._word_cut_candidate_pcm.clear()
+        self._word_cut_candidate_input_cause=None
+        self._word_cut_candidate_input_bound=False
         self._word_cut_candidate_samples = 0
         self._word_cut_candidate_speaker_authorized = False
         if not preserve_speaker_retry:
@@ -14950,6 +15034,10 @@ class SherpaOnnxEngine(AudioEngine):
         block = np.asarray(samples, dtype="float32").reshape(-1)
         if not block.size:
             return
+        if (getattr(self.config,"asr_stop_observer","")=="silero_raw_v4"
+            and not self._word_cut_candidate_pcm and not getattr(self,"_word_cut_candidate_input_bound",False)):
+            self._word_cut_candidate_input_cause=self._captured_input_cause()
+            self._word_cut_candidate_input_bound=True
         block = block.copy()
         limit = self._asr_utterance_limit_samples()
         self._word_cut_candidate_pcm.append(block)
@@ -15875,9 +15963,15 @@ class SherpaOnnxEngine(AudioEngine):
         """
         if not self._word_cut_candidate_pcm or self._word_cut_candidate_samples <= 0:
             return False
+        if (getattr(self.config,"asr_stop_observer","")=="silero_raw_v4"
+            and (not getattr(self,"_word_cut_candidate_input_bound",False)
+                or not self._raw_input_cause_is_live(getattr(self,"_word_cut_candidate_input_cause",None)))):
+            self._drop_word_cut_tail(recognizer,detect_stream,reason="input",text=text)
+            return False
         blocks = list(self._word_cut_candidate_pcm)
         samples_n = self._word_cut_candidate_samples
         offline_recovery_authorized = bool(self._word_cut_candidate_speaker_authorized)
+        input_cause=getattr(self,"_word_cut_candidate_input_cause",None)
         self._clear_word_cut_candidate()
         self._clear_word_cut_vad_preroll()
 
@@ -15919,6 +16013,10 @@ class SherpaOnnxEngine(AudioEngine):
                     raise
                 pass
 
+        if (getattr(self.config,"asr_stop_observer","")=="silero_raw_v4"
+            and not self._raw_input_cause_is_live(input_cause)):
+            self._drop_word_cut_tail(recognizer,detect_stream,reason="input",text=text)
+            return False
         if self._word_cut_pending_pcm:
             # This should be impossible (one handoff per reply), but replacing a
             # stale pending copy is safer than joining two users/turns together.
@@ -15927,6 +16025,7 @@ class SherpaOnnxEngine(AudioEngine):
             )
         self._word_cut_pending_pcm = deque(blocks)
         self._word_cut_pending_samples = samples_n
+        self._word_cut_pending_input_cause=input_cause
         self._word_cut_pending_offline_recovery = offline_recovery_authorized
         self._clear_word_cut_tail_stage()
         self._word_cut_fed_stream = False
@@ -16193,14 +16292,14 @@ class SherpaOnnxEngine(AudioEngine):
                 self._wc_stats["tail_continuations"] = (
                     self._wc_stats.get("tail_continuations", 0) + 1
                 )
-                self._promote_word_cut_candidate(
+                promoted=self._promote_word_cut_candidate(
                     recognizer,
                     detect_stream,
                     normal_stream,
                     reason="tail",
                     text=new_text,
                 )
-                return "promoted"
+                return "promoted" if promoted else "dropped"
 
         endpoint = False
         try:
@@ -16229,6 +16328,7 @@ class SherpaOnnxEngine(AudioEngine):
         samples_n = self._word_cut_pending_samples
         self._word_cut_pending_pcm.clear()
         self._word_cut_pending_samples = 0
+        self._word_cut_pending_input_cause=None
         self._word_cut_pending_offline_recovery = False
         utterance.extend(blocks)
         if asr_utterance is not None:
@@ -16683,6 +16783,11 @@ class SherpaOnnxEngine(AudioEngine):
             control_effect_guard is not None and not control_effect_guard()
         ):
             return False
+        if (getattr(self.config,"asr_stop_observer","")=="silero_raw_v4"
+            and (not getattr(self,"_word_cut_candidate_input_bound",False)
+                or not self._raw_input_cause_is_live(getattr(self,"_word_cut_candidate_input_cause",None)))):
+            self._drop_word_cut_tail(recognizer,stream,reason="input",text=new_text)
+            return False
         # Virtual route proof can be revoked by its monitor concurrently with
         # capture. Its lock makes the final proof check and user-visible cut one
         # linearized authority action: a loss that started first wins and blocks
@@ -16715,13 +16820,15 @@ class SherpaOnnxEngine(AudioEngine):
                 st["route_revoked"] = st.get("route_revoked", 0) + 1
                 return False
 
-            st["cuts"] = st.get("cuts", 0) + 1
             # Seed the CLEAN normal stream from candidate USER PCM before firing.
             # The dedicated detection stream may contain a folded own-echo prefix
             # and is discarded by the handoff.
-            self._promote_word_cut_candidate(
+            promoted=self._promote_word_cut_candidate(
                 recognizer, stream, normal_stream, reason="cut", text=new_text
             )
+            if getattr(self.config,"asr_stop_observer","")=="silero_raw_v4" and not promoted:
+                return False
+            st["cuts"] = st.get("cuts", 0) + 1
             self._barge_in_fired_this_run = True
             self._barge_in_suppressed_until = now + max(
                 0.0, self.config.barge_in_suppress_sec
@@ -16744,6 +16851,8 @@ class SherpaOnnxEngine(AudioEngine):
                 speech_start_at=max(0.0, now - pending_sec),
                 capture_epoch=capture_epoch,
                 diagnostic_span=diagnostic_span,
+                **({"input_cause":getattr(self,"_word_cut_pending_input_cause",None),"input_cause_bound":True}
+                    if getattr(self.config,"asr_stop_observer","")=="silero_raw_v4" else {}),
             ):
                 return False
             return True

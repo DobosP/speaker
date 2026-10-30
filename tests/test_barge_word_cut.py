@@ -296,6 +296,97 @@ def test_four_novel_words_cut_with_no_duck():
     assert eng._word_cut_fed_stream is False           # user words kept as pre-roll
 
 
+def test_revoked_word_cut_original_cause_cannot_cut_or_upgrade_to_latest_frame():
+    from types import SimpleNamespace
+    from always_on_agent.input_causes import InputCauseRegistry
+    registry=InputCauseRegistry(); observer=registry.observer; channel=observer.open_channel()
+    cause=observer.register_audio(channel,observer.context_cell.value,1)
+    eng=_engine(asr_stop_observer="silero_raw_v4"); signals=[]; requests=[]
+    first_ref=object(); later_ref=object()
+    def cause_for_capture(ref):
+        requests.append(ref); return cause if ref is first_ref else later
+    eng._verified_stop_source=SimpleNamespace(cause_for_capture=cause_for_capture,
+        cause_for_speech=lambda _:pytest.fail("no timestamp/current cause lookup"))
+    eng._capture_callback_context.input_capture_reference=first_ref
+    eng._cb=EngineCallbacks(on_barge_in_result=signals.append,input_observer=observer)
+    recognizer,stream=_FakeRecognizer(["what are", "what are you doing"]),_FakeStream()
+    now=time.monotonic()
+    assert not eng._barge_word_cut_step(recognizer,stream,_BLOCK,now)
+    registry.advance_epoch(1); later=observer.register_audio(channel,observer.context_cell.value,2)
+    eng._capture_callback_context.input_capture_reference=later_ref
+    generation=eng._speak_gen
+    assert not eng._barge_word_cut_step(recognizer,stream,_BLOCK,now+.1)
+    assert signals==[] and eng._word_cut_pending_samples==0 and requests==[first_ref]
+    assert eng._speak_gen==generation and not eng._stop_speaking.is_set()
+    assert not eng._barge_in_fired_this_run and not registry.admit(cause)
+    recognizer=_FakeRecognizer(["what are you doing"])
+    assert eng._barge_word_cut_step(recognizer,stream,_BLOCK,now+.2)
+    assert len(signals)==1 and signals[0].input_cause is later
+    assert eng._word_cut_pending_input_cause is later
+    assert requests==[first_ref,later_ref]
+
+
+def test_unavailable_word_cut_capture_cannot_latch_or_handoff_and_fresh_trigger_retries():
+    from types import SimpleNamespace
+    from always_on_agent.input_causes import InputCauseRegistry
+    registry=InputCauseRegistry(); observer=registry.observer; channel=observer.open_channel()
+    cause=observer.register_audio(channel,observer.context_cell.value,1)
+    eng=_engine(asr_stop_observer="silero_raw_v4"); signals=[]; available=object()
+    eng._capture_callback_context.input_capture_reference=object()
+    eng._verified_stop_source=SimpleNamespace(cause_for_capture=lambda ref:cause if ref is available else None)
+    eng._cb=EngineCallbacks(on_barge_in_result=signals.append,input_observer=observer)
+    stream=_FakeStream(); now=time.monotonic(); generation=eng._speak_gen
+    assert not eng._barge_word_cut_step(_FakeRecognizer(["what are you doing"]),stream,_BLOCK,now)
+    assert signals==[] and eng._word_cut_pending_samples==0 and not eng._barge_in_fired_this_run
+    assert eng._speak_gen==generation and not eng._stop_speaking.is_set()
+    eng._capture_callback_context.input_capture_reference=available
+    assert eng._barge_word_cut_step(_FakeRecognizer(["what are you doing"]),stream,_BLOCK,now+.1)
+    assert len(signals)==1 and signals[0].input_cause is cause
+
+
+def test_revocation_between_word_cut_precheck_and_promotion_cannot_burn_cut_latch():
+    from types import SimpleNamespace
+    from always_on_agent.input_causes import InputCauseRegistry
+    registry=InputCauseRegistry(); observer=registry.observer; channel=observer.open_channel()
+    cause=observer.register_audio(channel,observer.context_cell.value,1)
+    eng=_engine(asr_stop_observer="silero_raw_v4"); signals=[]
+    eng._capture_callback_context.input_capture_reference=object()
+    eng._verified_stop_source=SimpleNamespace(cause_for_capture=lambda _:cause)
+    eng._cb=EngineCallbacks(on_barge_in_result=signals.append,input_observer=observer)
+    promote=eng._promote_word_cut_candidate
+    def revoke_then_promote(*args,**kwargs):
+        registry.reserve_explicit()
+        return promote(*args,**kwargs)
+    eng._promote_word_cut_candidate=revoke_then_promote
+    generation=eng._speak_gen
+    assert not eng._barge_word_cut_step(_FakeRecognizer(["what are you doing"]),_FakeStream(),_BLOCK,time.monotonic())
+    assert signals==[] and not eng._barge_in_fired_this_run
+    assert eng._wc_stats.get("cuts",0)==0 and eng._word_cut_pending_samples==0
+    assert eng._speak_gen==generation and not eng._stop_speaking.is_set()
+
+
+def test_word_cut_cause_revoked_inside_native_handoff_cannot_publish_or_latch():
+    from types import SimpleNamespace
+    from always_on_agent.input_causes import InputCauseRegistry
+    registry=InputCauseRegistry(); observer=registry.observer; channel=observer.open_channel()
+    cause=observer.register_audio(channel,observer.context_cell.value,1)
+    eng=_engine(asr_stop_observer="silero_raw_v4"); signals=[]
+    eng._capture_callback_context.input_capture_reference=object()
+    eng._verified_stop_source=SimpleNamespace(cause_for_capture=lambda _:cause)
+    eng._cb=EngineCallbacks(on_barge_in_result=signals.append,input_observer=observer)
+    normal=_FakeStream(); recognizer=_FakeRecognizer(["what are you doing"])
+    reset=recognizer.reset
+    def revoke_during_normal_reset(stream):
+        reset(stream)
+        if stream is normal: registry.reserve_explicit()
+    recognizer.reset=revoke_during_normal_reset
+    generation=eng._speak_gen
+    assert not eng._barge_word_cut_step(recognizer,_FakeStream(),_BLOCK,time.monotonic(),normal_stream=normal)
+    assert signals==[] and eng._word_cut_pending_samples==0 and not eng._barge_in_fired_this_run
+    assert eng._wc_stats.get("cuts",0)==0 and eng._wc_stats.get("handoffs",0)==0
+    assert eng._speak_gen==generation and not eng._stop_speaking.is_set()
+
+
 def test_word_cut_forwards_current_capture_diagnostic_authority():
     eng = _engine()
     recognizer = _FakeRecognizer(["switch to ancient Roman architecture"])

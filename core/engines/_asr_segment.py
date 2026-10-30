@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections import deque
 from typing import Optional
+from always_on_agent.input_causes import SourceCause
 
 from ._speech_evidence import (
     SpeechEvidenceAccumulator,
@@ -61,6 +62,8 @@ class ASRSegment:
         self.speech_seen = False
         self.vad_active = False
         self.first_speech_at: Optional[float] = None
+        self.input_cause: SourceCause | None = None
+        self.input_cause_bound = False
         self.last_speech_at: Optional[float] = None
         self.last_text_at: Optional[float] = None
         self._quiet_started_at: Optional[float] = None
@@ -76,6 +79,20 @@ class ASRSegment:
         self._held_asr_text = HeldASRText(
             enabled=bool(semantic_hold_reset_enabled)
         )
+
+    def bind_input_cause(self, cause: SourceCause | None) -> bool:
+        """Bind once at actual capture onset, including a fail-closed None.
+
+        Endpoint/lookback timestamps cannot substitute a later current cause.
+        Handoffs copy their original binding before asynchronous final work.
+        """
+        if cause is not None and type(cause) is not SourceCause:
+            raise TypeError("ASR input cause must be producer-issued")
+        if self.input_cause_bound:
+            return False
+        self.input_cause = cause
+        self.input_cause_bound = True
+        return True
 
     def bind_capture_scope(
         self,
@@ -508,6 +525,8 @@ class ASRSegment:
         self.speech_seen = False
         self.vad_active = False
         self.first_speech_at = None
+        self.input_cause = None
+        self.input_cause_bound = False
         self.last_speech_at = None
         self.last_text_at = None
         self._quiet_started_at = None

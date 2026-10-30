@@ -223,10 +223,11 @@ def test_forced_or_overlong_control_keeps_ordinary_long_turn_cause():
     finally: d.close()
 
 
-def test_explicit_context_change_during_voice_never_rebases_continuation():
+@pytest.mark.parametrize("prefix_level",[.8,.2])
+def test_explicit_context_change_during_voice_never_rebases_continuation(prefix_level):
     d=Driver()
     try:
-        d.wave(tone(24000,0)); d.feed(tone(1600,.8)); old=d.source.current_cause
+        d.wave(tone(24000,0)); d.feed(tone(1600,prefix_level)); old=d.source.current_cause
         explicit=d.registry.reserve_explicit()
         d.wave(tone(4096,.8)); d.wave(tone(24000,0))
         assert d.source.wait_idle(1) and d.votes==[] and not d.registry.admit(old)
@@ -674,4 +675,166 @@ def test_unused_old_action_receipt_cannot_survive_physical_source_reset():
         d.source.reset_on_owner(); d.source.bind_decoder(owner)
         with pytest.raises(RawSourceInputError): d.source._collector.consume(action)
         assert d.source._decoder.streams==[]
+    finally: d.close()
+
+
+def recorded_late_epoch_case(first_fresh_sample):
+    """Public numeric timing regression; fake NN categories, no recordings.
+
+    Actual repeat2 had first fresh reader222400 vs repeat1's220800, and
+    first potential window226304..226816. The same word's model probabilities
+    and physical quiet must not depend on the previous controller's latency.
+    """
+    d=Driver(); original=d.ort.run
+    def probability_trace(names,feed):
+        result=original(names,feed); end=len(d.ort.calls)*512
+        p=.4 if end==226816 else .95 if 226816<end<=238592 else .05
+        result[0][0,0]=p
+        return result
+    d.ort.run=probability_trace
+    for start in range(0,272000,1600):
+        pcm=tone(1600,0)
+        left=max(start,224845); right=min(start+1600,239335)
+        if left<right: pcm[left-start:right-start]=.8
+        if start==first_fresh_sample-1600:
+            captured=d.block(pcm)  # original reader copied BEFORE the logical epoch changes
+            assert d.registry.advance_epoch(1)
+            d.source.observe(*captured); time.sleep(.001)
+        else: d.feed(pcm)
+    assert d.source.wait_idle(2)
+    return d
+
+
+@pytest.mark.parametrize("first_fresh",[220800,222400])
+def test_recorded_two_or_three_fresh_frames_do_not_discard_already_sealed_physical_quiet(first_fresh):
+    d=recorded_late_epoch_case(first_fresh)
+    try:
+        unit=d.source._raw._units[-1]
+        assert unit.eligible and len(d.votes)==1
+    finally: d.close()
+
+
+def test_acoustic_full_source_is_stable_across_previous_controller_latency():
+    outcomes=[]
+    for first_fresh in (220800,222400):
+        d=recorded_late_epoch_case(first_fresh)
+        try: outcomes.append(d.source._raw._units[-1].closed_geometry)
+        finally: d.close()
+    assert outcomes[0]==outcomes[1]
+
+
+def test_known_quiet_source_prefix_cannot_lend_new_intent_to_a_late_final():
+    d=recorded_late_epoch_case(220800)
+    try:
+        unit=d.source._raw._units[-1]
+        assert d.source.cause_for_speech(unit.first_at+.01) is None
+        assert d.source.cause_for_speech(unit.voice_at+.01) is unit.cause
+    finally: d.close()
+
+
+def test_capture_reference_binds_actual_voice_even_when_ASR_timestamp_has_quiet_lookback():
+    d=Driver()
+    try:
+        d.wave(tone(24000,0)); quiet_reference=d.source.last_capture_reference
+        d.registry.advance_epoch(1)
+        d.wave(tone(3200,0))  # classify the original reader's genuine quiet carry
+        d.feed(tone(1600,.8)); voice_reference=d.source.last_capture_reference
+        unit=d.source._raw._units[-1]
+        assert unit.origin.context.input_observation is not unit.reader
+        assert unit.sequence<unit.cause_sequence and unit.first_at<unit.intent_at
+        assert d.source.cause_for_capture(quiet_reference) is None
+        assert d.source.cause_for_capture(voice_reference) is unit.cause
+        assert d.source.cause_for_speech(unit.first_at) is None
+        assert d.source.cause_for_capture(object()) is None
+        assert "SourceCause" not in repr(voice_reference)
+    finally: d.close()
+
+
+def test_owned_barge_preservation_uses_intent_reader_not_retained_quiet_audio_reader():
+    d=Driver(); d.engine._speaking.set()
+    try:
+        d.wave(tone(24000,0)); d.registry.advance_epoch(1); d.wave(tone(3200,0))
+        d.feed(tone(1600,.8)); unit=d.source._raw._units[-1]; cause=unit.cause
+        assert cause is not None and unit.reader is not unit.origin.context.input_observation
+        assert d.registry.advance_epoch(2,preserve_cause=cause)
+        d.engine._speak_gen+=1; d.engine._stop_speaking.set(); d.engine._speaking.clear()
+        d.wave(tone(4096,.8)); d.wave(tone(24000,0))
+        assert d.source.wait_idle(2) and len(d.votes)==1
+        assert d.votes[0].candidate.cause is cause
+    finally: d.close()
+
+
+def test_old_capture_identity_never_maps_to_newer_burst_and_reset_revokes_references():
+    from core.engines._raw_stop_source import CaptureReference
+    d=Driver()
+    try:
+        with pytest.raises(TypeError): CaptureReference(object(),object())
+        d.wave(tone(24000,0)); d.feed(tone(1600,.8))
+        old_reference=d.source.last_capture_reference; old_cause=d.source.cause_for_capture(old_reference)
+        assert old_cause is not None
+        d.wave(tone(24000,0)); assert d.source.wait_idle(2)
+        d.registry.advance_epoch(1); d.wave(tone(3200,0)); d.feed(tone(1600,.8))
+        new_reference=d.source.last_capture_reference; new_cause=d.source.cause_for_capture(new_reference)
+        assert new_cause is not None and new_cause is not old_cause
+        assert d.source.cause_for_capture(old_reference) is old_cause
+        assert not d.registry.admit(old_cause)
+        owner=d.source._decoder.owner
+        d.source.reset_on_owner(); d.source.bind_decoder(owner)
+        assert d.source.cause_for_capture(new_reference) is None
+        assert d.source.cause_for_capture(old_reference) is None
+    finally: d.close()
+
+
+def test_fully_new_reader_voice_can_follow_sealed_quiet_without_new_quiet_frames():
+    d=Driver()
+    try:
+        d.wave(tone(25600,0))
+        assert d.source.snapshot()["raw"]["ready"] and d.source._raw.raw.snapshot()["carry_samples"]==0
+        d.registry.advance_epoch(1)
+        d.wave(tone(4096,.8)); d.wave(tone(24000,0))
+        assert d.source.wait_idle(2) and len(d.votes)==1
+        unit=d.source._raw._units[-1]
+        assert unit.eligible and not unit.tainted
+        assert unit.reader is not unit.origin.context.input_observation
+    finally: d.close()
+
+
+def test_old_unclassified_potential_carry_cannot_use_clean_reader_transition_exception():
+    d=Driver()
+    try:
+        d.wave(tone(25600,0)); d.feed(tone(64,.8))
+        d.registry.advance_epoch(1)
+        d.wave(tone(4096,.8)); d.wave(tone(24000,0))
+        assert d.source.wait_idle(2) and d.votes==[]
+        unit=d.source._raw._units[-1]
+        assert unit.tainted and not unit.eligible and unit.cause is None
+    finally: d.close()
+
+
+def test_unclassified_voice_carry_defers_confirm_without_cut_then_actual_capture_retries():
+    from core.engine import EngineCallbacks
+    from core.engines.sherpa import SherpaOnnxEngine,SherpaConfig
+    d=Driver(); signals=[]
+    engine=SherpaOnnxEngine(SherpaConfig(asr_stop_observer="silero_raw_v4",barge_confirm_enabled=True))
+    engine._verified_stop_source=d.source
+    engine._cb=EngineCallbacks(input_observer=d.registry.observer,on_barge_in_result=signals.append)
+    recognizer=SimpleNamespace(get_result=lambda _:next(texts),is_ready=lambda _:False,reset=lambda _:None)
+    stream=SimpleNamespace(accept_waveform=lambda *_:None)
+    try:
+        d.wave(tone(25600,0)); d.feed(tone(64,.8))
+        engine._capture_callback_context.input_capture_reference=d.source.last_capture_reference
+        assert engine._captured_input_cause() is None
+        texts=iter(("", "hey wait")); at=time.perf_counter(); generation=engine._speak_gen
+        engine._begin_barge_confirm(recognizer,stream,at)
+        assert not engine._barge_confirm_active() and engine._duck_gain==1
+        assert engine._speak_gen==generation and not engine._stop_speaking.is_set()
+        assert not engine._barge_in_fired_this_run and signals==[]
+        d.feed(tone(448,.8))  # actual same-context512 window completes, without padding
+        engine._capture_callback_context.input_capture_reference=d.source.last_capture_reference
+        cause=engine._captured_input_cause(); assert cause is not None
+        engine._begin_barge_confirm(recognizer,stream,at+.1)
+        assert engine._barge_confirm_active()
+        assert engine._barge_confirm_step(recognizer,stream,tone(1600,.8),at+.2)
+        assert len(signals)==1 and signals[0].input_cause is cause
+        assert engine._confirm_handoff_pending.input_cause is cause
     finally: d.close()

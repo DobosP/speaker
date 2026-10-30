@@ -1,7 +1,7 @@
 # ADR-0263: Separate STOP observation from ordinary VAD admission
 
 Date: 2026-10-30
-Status: accepted for experimental implementation; source qualification pending
+Status: experimental candidate rejected by source qualification; redesign pending
 
 ## Evidence and scope
 
@@ -185,3 +185,62 @@ changed, and no sample is clipped, rescaled, replaced or excluded. The focused
 source/output contract gate passed33 tests, including9 new bit-exact overshoot
 and nonfinite/type/rank/size refusal cases. No native results had been observed.
 The source gets a new freeze and full-gate receipt before model execution.
+
+## Actual public source qualification: rejected
+
+The new5ad0661 full gate passed13,680 tests,41 skipped and9 inherited warnings
+in318.63s. Actual source-runtime public cells then ran two paced repeats per
+profile on CPU0,2 within4GiB, with intact source/config/assets/native pins and
+all owners/leases/processes closed and reaped. Results are not promoted:
+
+| Profile | Repeat1 STOP effects | Repeat2 STOP effects | False STOP per repeat |
+|---|---:|---:|---:|
+| v2 | 6/9 | 6/9 | 0/23 |
+| v3 | 6/9 | 5/9 | 0/23 |
+
+Each positive required actual verified STOP_APPLIED, exact seed cancellation
+and its null-output cut. V2 succeeds at ordinals1,3,5,6,7,18 in both repeats.
+V3 gains0 but loses18 in both, and loses6 in repeat2. Thus both the public9/9
+and same-case no-loss gates fail. There is no best-repeat selection.
+
+V3 initial-ready coverage was4/9 positive+22/23 negative in repeat1, then5/9
+positive+23/23 negative. Zero false events are retained, but incomplete readiness
+cannot establish blanket false-trigger qualification. V3 completed31 collector
+boundaries with6/5 candidates; all6/5 submitted jobs confirmed. Missing cases'
+per-unit canonical, voter and publication stages were not retained; those stages
+remain unknown rather than inferred. Ordinal18 was ready with17 high-probability
+windows yet had no attempt. Raw probabilities were identical across repeats.
+
+Read-only timing analysis reproduced the ordinal6 scheduling dependence: only
+two fresh-reader frames preceded potential speech in repeat2, versus three in
+repeat1. Full source intervals also depend on the preceding STOP epoch timing.
+This motivates a separate physical-quiet versus intent-anchor redesign; it does
+not authorize a shorter acoustic pause, source crop, voter bypass or fixture gap
+extension. Additional bounded stage observation is needed for decoder losses.
+
+Stage report SHA:94587cfda15a52b40972904e943d4a127bb35636e64c1621e7fd2f300f78f164.
+Independent audit SHA:4701a7bc8a7dfcf10e56faab69c8d3cc4db15439fe4b63a2eb5fa9d65708ee7e.
+The compact summary and44 chunks/10,514 numeric rows were independently checked.
+The five remaining declared cells were not run. No v3 installation/selection,
+live test or default change follows from this rejected candidate.
+
+## Giga finalization screen: no gain
+
+A separate frozen-B11 model-only screen compared three fresh-stream variants
+over the same32 declared generated component intervals with800ms quiet margins,
+both repeats: ordinary100ms streaming, source then `input_finished()`, and source
+then a fixed660ms decoder-transport zero tail and `input_finished()`. No endpoint,
+control, original-recording or physical authority was claimed; the third variant's
+padding was explicitly outside owned source and is not adopted.
+
+All three variants gave7/9 canonical STOP and0/23 false in both repeats, missing
+ordinals2 and4. Feature EOS added zero decode calls and changed no text. The
+transport-tail variant added69 decode calls per repeat and changed no text;
+median extra finalization cost was76/74ms. Ordinal18 was already recognized on
+these fixed inputs, so the producer's ordinal18 loss is not explained by this
+screen as an EOS problem. Input-span/framing and readiness diagnosis continue.
+
+All192 stream references and the model wrapper were released; the worker was
+reaped with intact pins, CPU0,2 and364.16MiB peak. Report SHA:
+3cadd451b0331d3ba012358b53d518a69e97a7e0005b9c4b2dcb88a935efb6aa.
+No production EOS, padding, grammar or voter change follows from this evidence.

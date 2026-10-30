@@ -1,6 +1,6 @@
 # Status — speaker
 Single source of current truth: this file > newest accepted ADR in docs/adr/ > everything else (AGENTS.md, Docs discipline).
-Last verified: 2026-10-30 (bfadeb9 full13671/41skip; harness finite-PCM correction33 fakes; v3 core314/independent150; B11 parity green/beams6/9; new freeze/native pending; live stopped).
+Last verified: 2026-10-30 (5ad full13680/41skip; old v3 native6/9 then5/9 REJECTED; redesign566 fakes+peer GO/journal54; next full/native pending; live stopped).
 Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `WORKLOG.md`.
 ## Current state — runtime
 - GitHub Actions are manual-only (ADR-0223). Dormant web HTTP/auth/JWT/static/limits/probes are Go, with explicit bounded Python text IPC;
@@ -80,7 +80,7 @@ Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `
   history and diagnostic schema v2 binds four private PCM16 tracks plus the f32le final-input spool
   (ADR-0028/0029/0038/0100/0108/0124/0126/0138).
 ## Live evidence and limits
-- ADR-0258–0263: CPUv2 complete-file STOP1/1 Mic6,2/2 Owner37,7/9 semantic with0false; Owner ordinary errors15→17/210. Source_complete only; continuous6/9 with0false/23 and originals0/3 both repeats. Raw parity passes43 originals/stress; beam8 no gain. Opt-in v3 source pending; defaults unchanged.
+- ADR-0258–0264: CPUv2 complete-file STOP1/1 Mic6,2/2 Owner37,7/9 semantic with0false; Owner ordinary errors15→17/210. Actual source v2 public6/9 both; v3 6/9 then5/9, false0/23 with partial readiness; v3 rejected. Sealed-quiet/intent redesign unqualified; defaults unchanged/no live promotion.
 - Exact physical STOP is red: `192151`/`193713` failed with enrollment on and off and route settling is unproven (ADR-0072). The 2026-07-16
   vault run recognized `vault` 0/6 and kept only post-GTCRN mic audio, so the failure seam is unknown (ADR-0077).
 - Private replay WER 0.00 is non-disjoint, the BPE candidate is not promotable and the public-v3 Small control stays rejected (ADR-0087);

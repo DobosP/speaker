@@ -2238,3 +2238,61 @@ unitrange check; no clipping/rescale/subset or controlguard change. Focused
 source/output33pass21.79s incl9new contractcases. Newfullgate/freeze required;
 stress willuseall61components in explicitlygenerated166.4s sequence, notcold
 no-boundary independentclips falselysubstituted forwarmfalse-trigger evidence.
+
+## 2026-10-30 — v3 actual public source gate rejected
+
+Valid until: frozen5ad source/profile/inputs/runtime changes — then treat as history.
+
+5ad fullCI13680passed41skipped9warnings318.63s/wall321.27, log3b8954ea....
+Source-runtime01 public stage exactplan99aa41c.../setupa6106455... ranonlycells1/2.
+Actualv2effects6/9both,false0/23; v3effects6/9then5/9,false0/23. V2masks
+[1,3,5,6,7,18]both; v3[0,1,3,5,6,7]then[0,1,3,5,7]. Loses18both+6repeat2,
+gains0. Public9/9/no-loss FAIL, no bestrepeat/promotion. Readinessv3rep1
+4/9positive+22/23negative,rep2 5/9+23/23; false0notblanketqualified. Candidates
+6/5 allconfirmed,31boundaries; missingper-unit stagesunknown, notfabricated.
+
+Ownedsource/runtime/closure/resource/pins verified; allmodelsreaped. StageSHA
+94587cfd...,summary40b76b2...,numericdiagnosisdead71f1..., independentevidence
+audit4701a7bc.../summaryaudite1336734.... Fortyfourchunks/10514numericrows checked.
+Peakv2721.39MiB/v3747.08MiB. Publicsource samecomponentSHA/PCM/spans all4runs.
+V3lastpositive→semantics1.145–1.268s/1.114–1.328s (n6/n5), nothumanEOU/DAC.
+Freshreaderbudget153–455ms; ordinal6twofreshframesvs3 explainsschedulingloss.
+Ordinal18readyTrue/highp17windowsyetnoattempt needsnumericdecoderstagejournal.
+
+Remainingcells3–7held/unrun; canonicalmain/config/defaultsunchanged. Nextpass
+separatessealedphysicalquietDATA/audioanchorfromnewintentReader/sequence, keeps
+fullPCM/constraints andallpotential-contexttaint. No silence/voter weakening or
+fixturegapextension; oldredsource/packets preserved. NativefinishInput isseparate
+R&D afterownedrealVAD_END only, no source/EOUauthority frommodelEOS/padding.
+
+Giga-finalization-screen01 standaloneCPU2/B11: same32fixed±.8s generated-source
+intervals,2repeats×3freshstreamvariants/192streams. Astream-only/BsourceEOS/
+Csource+fixed.66transportzeros+EOS all7/9,false0/23,bothreps,miss2+4. EOSadds0
+decodecalls/nochanges; tailadds69calls/rep,nochanges,+76/74msmedian. Source18
+alreadycanonicalonfixedinterval, soactualsource18lossnotprovedEOS-related.
+No prodchange; all192streamrefs/modelwrapperreleased/childreaped, intactpins,
+startup1.087s/peak364.16MiB/wall57.236s. Report3cadd451.../summaryab2940fa.../
+masks58a63b43.../analysis2d9229d0.... Testholdreleased, nofurtherNNauthorized.
+
+## 2026-10-30 — sealed-quiet/intent-anchor redesign software checkpoint
+
+Valid until: this source/journal changes — then treat as history.
+
+ADR0264 separates fullphysical AUDIO origin/geometry/provenquiet fromoriginal
+earliestpotential INTENTreader/sequence. Alreadysealed .5low+3/4800quiet DATA
+persistsacrosslogicalbarrier; old/mixed/unclassifiedpotential neverrelabels.
+Actualacceptedcapture opaque ref bindsASRcauseonceatbirth inclNone; finaluses
+storedcause; confirm/wordcut preserveoriginalhandoff, no latecurrentborrow.
+Final9file566pass34.78s, scopedRuff/whitespaceclean, independentSOURCEGO.
+All4recordedtiming probes+fullgeometryhashstability pass. Reviewcaught/fixed
+cleannewreaderpositiveafterzero-carrysealedquiet, contrastingold64carryveto;
+rawNone/revokedconfirmdefers/aborts preclaim; postnativeconfirm/wordcutrevocation
+rechecksoriginalcause beforeSG/latch; callershonorcentralFalse. Earlier563/564
+gatesdidnotcoverlaterfixes;566islatestaffectedgate, no modelresultsselected.
+
+Journal54source/outputfakes25.66s/independentGO: unchangedactualcalls/objects,
+per-unit audio/cause/intentfirstpotential anchors+PCM hashes anddecoder/voter/
+publication stages, boundoverflow/errorinfra. No source/guard modifications by
+journal. Two-fake races correctedtosynchronizeonreadonlyEOF+fixtureoutputready
+withoutalteringrealpacedbenchmarkoraddingcomponentwaits. Source01redimmutable.
+FullCI/newsource-runtime02 native stillpending; no default/live promotion.

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from core.engines._asr_segment import ASRSegment
+from always_on_agent.input_causes import InputCauseRegistry
 from core.engines._speech_evidence import (
     PreGainCaptureDomain,
     SpeechEvidenceDisposition,
@@ -59,6 +61,23 @@ def _evidence_voice(frames: int):
         + 0.04 * np.sin(2 * np.pi * 200 * t + 0.2)
     ).astype("float32")
     return np.tile(frame, frames)
+
+
+def test_input_cause_is_bound_once_at_birth_including_unavailable_cause():
+    registry=InputCauseRegistry(); observer=registry.observer; channel=observer.open_channel()
+    first=observer.register_audio(channel,observer.context_cell.value,1)
+    s=_segment()
+    assert s.bind_input_cause(first)
+    registry.advance_epoch(1)
+    newer=observer.register_audio(channel,observer.context_cell.value,2)
+    assert newer is not first and newer is not None
+    assert not s.bind_input_cause(newer)
+    assert s.input_cause is first
+    s.reset()
+    assert s.input_cause is None and not s.input_cause_bound
+    assert s.bind_input_cause(None)
+    assert not s.bind_input_cause(newer) and s.input_cause is None
+    with pytest.raises(TypeError): _segment().bind_input_cause(object())
 
 
 def test_idle_audio_is_bounded_to_preroll_then_complete_speech_is_owned():

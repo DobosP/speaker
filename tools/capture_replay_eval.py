@@ -136,6 +136,8 @@ _EVALUATOR_SOURCE_FILES = (
     "core/engines/_sense_voice.py",
     "core/engines/_verified_stop.py",
     "core/engines/_sherpa_verified_stop.py",
+    "core/engines/_silero_raw_v4.py",
+    "core/engines/_raw_stop_source.py",
     "core/engines/_semantic_hold.py",
     "core/engines/_sherpa_streaming_decode.py",
     "core/engines/_sherpa_streaming_decode_owner.py",
@@ -160,6 +162,8 @@ _LAZY_VERIFIED_STOP_AUDIT_FILES = (
     "core/engines/_sense_voice.py",
     "core/engines/_verified_stop.py",
     "core/engines/_sherpa_verified_stop.py",
+    "core/engines/_silero_raw_v4.py",
+    "core/engines/_raw_stop_source.py",
 )
 _EAGER_EVALUATOR_SOURCE_FILES = tuple(
     path for path in _EVALUATOR_SOURCE_FILES

@@ -65,6 +65,11 @@ class StopSourceOrigin:
     def capture_epoch(self):
         return self.captured.capture_epoch
 
+@dataclass(frozen=True, slots=True)
+class _CapturedEchoView:
+    _recent_spoken: tuple[str, ...] = field(repr=False)
+    _now_playing: str = ""
+
 
 class _ControlDecoder:
     """No endpoint guess, padding or input_finished on live capture."""
@@ -111,7 +116,21 @@ class SherpaVerifiedStopSource:
     before the stricter STOP collector has its first real quiet boundary.
     """
     def __init__(self, engine, *, vad_factory=_vad_for_engine,
-                 decoder_factory=_ControlDecoder, worker_factory=StopVerifierWorker):
+                 decoder_factory=_ControlDecoder, worker_factory=StopVerifierWorker,
+                 raw_factory=None, source_kind=AcousticSource.LIVE_CAPTURE):
+        if type(source_kind) is not AcousticSource or source_kind not in (AcousticSource.LIVE_CAPTURE, AcousticSource.SCRIPTED):
+            raise ValueError("complete STOP source kind invalid")
+        observer_kind=getattr(engine.config,"asr_stop_observer","")
+        if type(observer_kind) is not str or observer_kind not in ("","silero_raw_v4"):
+            raise ValueError("complete STOP observer invalid")
+        if observer_kind and (type(engine.config.sample_rate) is not int or engine.config.sample_rate!=16000
+            or getattr(engine.config,"asr_stop_confirmation","")!="complete_source_v1"
+            or getattr(engine.config,"provider","cpu")!="cpu"
+            or type(engine.config.block_sec) not in (int,float) or engine.config.block_sec!=.1):
+            raise ValueError("raw STOP logical16k CPU source required")
+        self._source_kind=source_kind
+        self._raw=None; self._raw_failed=False
+        self._publisher=engine._publish_verified_stop
         self._engine = engine
         self._observer = engine._cb.input_observer
         if type(self._observer) is not InputObservationPort:
@@ -143,11 +162,23 @@ class SherpaVerifiedStopSource:
             preroll_samples=int(self._rate*max(.3, float(getattr(engine.config, "barge_word_cut_vad_preroll_sec", .3)),
                 float(getattr(engine.config, "asr_final_preroll_sec", .8)))))
         try:
-            self._vad = vad_factory(engine)
-            if self._rate != 16000:
-                self._resampler = AudioResampler(self._rate, 16000)
+            if observer_kind:
+                from ._silero_raw_v4 import RawV4Observer
+                from ._raw_stop_source import RawStopProducer
+                raw=(raw_factory(engine) if raw_factory is not None else RawV4Observer(engine.config.vad_model))
+                try:
+                    failure=getattr(raw,"set_failure_callback",None)
+                    if callable(failure): failure(self._revoke_source_channel)
+                    self._raw=RawStopProducer(raw,self._observer,self._channel,self._config,
+                        source_current=self._raw_physical_frame_current)
+                except BaseException:
+                    raw.close(); raise
+            else:
+                self._vad = vad_factory(engine)
+                if self._rate != 16000:
+                    self._resampler = AudioResampler(self._rate, 16000)
             self._worker = worker_factory(engine._final_verifier, self._observer,
-                self.is_current, engine._publish_verified_stop, self._report)
+                self.is_current, self._publish_raw_vote if self._raw is not None else self._publisher, self._report)
             if not self._worker.start():
                 raise RuntimeError("complete STOP worker unavailable")
         except BaseException:
@@ -163,10 +194,16 @@ class SherpaVerifiedStopSource:
         with self._lock:
             closing, collector, worker, vad = self._closing, self._collector, self._worker, self._vad
         return bool(closing and (collector is None or collector.closed)
-                    and (worker is None or worker.closed) and vad is None)
+                    and (worker is None or worker.closed) and vad is None
+                    and (self._raw is None or self._raw.closed))
 
     @property
     def current_cause(self):
+        if self._raw is not None:
+            with self._lock:
+                if self._closing: return None
+            cause=self._raw.current_cause
+            with self._lock: return None if self._closing else cause
         with self._lock:
             return None if self._closing or self._ordinary is None else self._ordinary[0]
 
@@ -181,10 +218,18 @@ class SherpaVerifiedStopSource:
         self._check_owner()
         if self._closing or self._collector is not None:
             raise RuntimeError("complete STOP decoder cannot be rebound")
+        if self._raw_failed: raise RuntimeError("raw STOP observer unavailable")
+        if self._raw is not None: self._raw.bind_current_thread()
         try:
             self._decoder = self._decoder_factory(owner)
-            self._collector = StopBurstCollector(self._decoder, self._observer, self._channel,
-                self._config, source_is_current=self._frame_current)
+            collector_type=StopBurstCollector
+            if self._raw is not None:
+                from ._raw_stop_source import RawStopCollector
+                collector_type=RawStopCollector
+            options={"action_owner":self._raw} if self._raw is not None else {}
+            self._collector = collector_type(self._decoder, self._observer, self._channel,
+                self._config, source_is_current=self._raw_stop_frame_current if self._raw is not None else self._frame_current,
+                **options)
         except BaseException:
             self._health_once("verified_stop_source_unavailable")
             raise
@@ -200,7 +245,7 @@ class SherpaVerifiedStopSource:
             raise ValueError("invalid capture clock")
         span = AcousticSpan(self._stream_id, "frame-"+str(captured.sequence),
             capture_epoch=captured.capture_epoch, capture_generation=captured.capture_generation,
-            source=AcousticSource.LIVE_CAPTURE, speech_start_at=start,
+            source=self._source_kind, speech_start_at=start,
             sample_rate_hz=self._rate, endpoint_reason=EndpointReason.UNKNOWN)
         texts = getattr(context, "played_texts", ())
         if (type(texts) is not tuple or len(texts)>64
@@ -208,7 +253,7 @@ class SherpaVerifiedStopSource:
             raise ValueError("invalid playback context")
         return StopSourceOrigin(meta, ctx, AcousticLineage.single(span), 0, texts, start)
 
-    def _origin_current(self, origin, cause=None):
+    def _origin_physical_current(self, origin):
         if type(origin) is not StopSourceOrigin:
             return False
         with self._lock:
@@ -223,13 +268,71 @@ class SherpaVerifiedStopSource:
             return False
         if origin.context.source_domain is not getattr(engine, "_capture_resolution", None):
             return False
-        context = origin.context
+        return True
+
+    def _origin_current(self, origin, cause=None):
+        if not self._origin_physical_current(origin): return False
+        engine=self._engine
+        original_context=origin.context
+        context=original_context
+        if self._raw is not None:
+            potential=self._raw.playback_origin_for(cause,origin)
+            if potential is not None:
+                if not self._captured_constraints_covered(origin,self._raw.constraints_for(cause,origin)): return False
+                context=potential.context
         if context.speaking or context.barge_watch_active:
             with engine._gen_lock:
-                if (context.speak_generation != engine._speak_gen
-                    or (engine._speaking.is_set() and context.playback_generation != engine._playback_generation)):
+                speak=engine._speak_gen; playback=engine._playback_generation
+                playing=engine._speaking.is_set()
+            if self._raw is None:
+                return context.speak_generation==speak and (not playing or context.playback_generation==playback)
+            if context.playback_generation!=playback: return False
+            if context.speak_generation!=speak:
+                preserved=getattr(self._observer,"is_preserved",None)
+                stopped=getattr(engine,"_stop_speaking",None)
+                if (speak!=context.speak_generation+1 or stopped is None or not stopped.is_set()
+                    or not self._raw.origin_bound(cause,origin)
+                    or not callable(preserved) or not preserved(cause,original_context.input_observation)):
                     return False
+                with engine._gen_lock:
+                    if (engine._speak_gen!=speak or engine._playback_generation!=playback
+                        or not stopped.is_set()): return False
         return True
+
+    def _captured_constraints_covered(self,original,constraints,texts=()):
+        """Monotonic veto only; never mint onset identity or mutate echo history."""
+        from always_on_agent.stop_admission import stop_alias_ambiguity
+        from ._raw_stop_source import CapturedConstraints
+        try:
+            if type(constraints) is not CapturedConstraints or constraints.unavailable: return False
+            # These captured inputs force the unchanged publisher to require
+            # identity even if current enrollment/history later disappears.
+            covered=(original.context.speaker_authority_available
+                or stop_alias_ambiguity(original.played_texts))
+            requirement=getattr(self._engine.config,"barge_word_cut_require_speaker",None)
+            if type(requirement) is not bool: return False
+            added=(constraints.speaker_required or (requirement and constraints.barge_context)
+                or stop_alias_ambiguity(constraints.spoken))
+            if added and not covered: return False
+            if constraints.spoken and texts:
+                predicate=getattr(self._engine,"_reads_like_own_speech",None)
+                function=getattr(predicate,"__func__",None)
+                if not callable(function): return False
+                view=_CapturedEchoView(constraints.spoken)
+                if any(function(view,text) for text in texts) and not covered: return False
+            return True
+        except Exception:
+            return False
+
+    def _publish_raw_vote(self,vote):
+        from ._verified_stop import VerifiedStopVote
+        if type(vote) is not VerifiedStopVote or not self.is_current(vote.candidate): return False
+        potential=self._raw.playback_origin_for(vote.candidate.cause,vote.candidate.origin)
+        constraints=self._raw.constraints_for(vote.candidate.cause,vote.candidate.origin)
+        if potential is None or not self._captured_constraints_covered(vote.candidate.origin,constraints,
+            (vote.candidate.raw_text,vote.verifier_text)):
+            return False
+        return self._publisher(vote) is True
 
     def _health_once(self, metric):
         with self._lock:
@@ -250,12 +353,29 @@ class SherpaVerifiedStopSource:
     def _frame_current(self, frame):
         return self._origin_current(frame.origin)
 
+    def _revoke_source_channel(self):
+        with self._lock:
+            channel=self._channel; self._channel=None
+        if channel is not None: self._observer.close_channel(channel)
+
+    def _raw_physical_frame_current(self, frame):
+        current=self._origin_physical_current(frame.origin)
+        if not current: self._revoke_source_channel()
+        return current
+
+    def _raw_stop_frame_current(self, frame):
+        if not self._raw_physical_frame_current(frame): return False
+        binding=getattr(self._collector,"source_cause_for",None)
+        cause=binding(frame) if callable(binding) else None
+        return self._origin_current(frame.origin,cause)
+
     def is_current(self, candidate):
         try:
             return (candidate.source_token is self._source_token
                 and candidate.domain_token is self._domain_token
                 and self._observer.is_live(candidate.cause)
-                and self._origin_current(candidate.origin, candidate.cause))
+                and self._origin_current(candidate.origin, candidate.cause)
+                and (self._raw is None or self._raw.candidate_current(candidate)))
         except Exception:
             return False
 
@@ -329,8 +449,6 @@ class SherpaVerifiedStopSource:
             if self._quiet >= 3:
                 with self._lock:
                     self._ordinary = None
-                # The exact same quiet suffix is collector preroll for the next
-                # burst; retain it separately without registering quiet causes.
         if not frame.voiced:
             self._idle.append((frame,start,end)); self._idle_samples += frame.asr_pcm.size
             while self._idle_samples > max(self._config.preroll_samples, frame.asr_pcm.size):
@@ -338,9 +456,46 @@ class SherpaVerifiedStopSource:
         else:
             self._idle.clear(); self._idle_samples = 0
 
+    def _raw_fatal(self):
+        # Revoke claimability BEFORE any potentially uncertain native cleanup.
+        self._revoke_source_channel()
+        self._raw_failed=True
+        if self._worker is not None: self._worker.revoke()
+        if self._raw is not None: self._raw.fail()
+        if self._collector is not None: self._collector.close_on_owner()
+        if self._raw is not None: self._raw.close()
+        self._health_once("verified_stop_source_unavailable")
+
+    def _observe_raw(self, captured, origin, asr_pcm, gate_pcm):
+        from ._raw_stop_source import RawSourceInputError
+        frame=StopSourceFrame(captured.sequence,captured.source_sample_start,captured.source_sample_end,
+            asr_pcm,gate_pcm,origin.context.input_observation,self._source_token,self._domain_token,
+            origin,False,origin_token=self._origin_token)
+        try:
+            actions=self._raw.feed(frame)
+        except RawSourceInputError:
+            owner=self._decoder.owner
+            self.reset_on_owner(); self.bind_decoder(owner)
+            return None
+        except Exception:
+            self._raw_fatal()
+            return None
+        if not self._raw_physical_frame_current(frame):
+            owner=self._decoder.owner
+            self.reset_on_owner(); self.bind_decoder(owner)
+            return None
+        # Every newly known input has already been observed. Native Giga may
+        # now retire/feed old streams without letting an older queued STOP win.
+        for action in actions:
+            candidate=self._collector.consume(action)
+            if self._collector.snapshot()["uncertain"]:
+                self._raw_fatal(); return None
+            if candidate is not None: self._worker.submit(candidate)
+        return self.current_cause
+
     def observe(self, captured, block_context, asr_pcm, gate_pcm):
         self._check_owner()
-        if self._closing or self._collector is None:
+        if self._closing or self._collector is None or self._raw_failed:
             return None
         try:
             origin = self._origin(captured, block_context)
@@ -363,7 +518,13 @@ class SherpaVerifiedStopSource:
                 self.bind_decoder(owner)
                 return None
             self._last = (captured.sequence, captured.source_sample_end)
-            if not self._origin_current(origin):
+            origin_current=(self._origin_physical_current(origin) if self._raw is not None
+                else self._origin_current(origin))
+            if not origin_current:
+                if self._raw is not None:
+                    owner=self._decoder.owner
+                    self.reset_on_owner(); self.bind_decoder(owner)
+                    return None
                 self._collector.invalidate(); return None
             if (type(asr_pcm) is not np.ndarray or type(gate_pcm) is not np.ndarray
                 or asr_pcm.ndim != 1 or gate_pcm.ndim != 1
@@ -374,7 +535,13 @@ class SherpaVerifiedStopSource:
                 or abs(asr_pcm.size/self._rate - (captured.source_sample_end-captured.source_sample_start)
                     /captured.sample_rate_hz) > 1/min(self._rate,captured.sample_rate_hz)):
 
+                if self._raw is not None:
+                    owner=self._decoder.owner
+                    self.reset_on_owner(); self.bind_decoder(owner)
+                    return None
                 self._collector.invalidate(); return None
+            if self._raw is not None:
+                return self._observe_raw(captured,origin,asr_pcm,gate_pcm)
             vad_pcm = gate_pcm if self._resampler is None else self._resampler.process(gate_pcm)
             self._vad.accept_waveform(vad_pcm)
             voiced = bool(self._vad.is_speech_detected())
@@ -399,12 +566,21 @@ class SherpaVerifiedStopSource:
                 self._worker.submit(candidate)
             return self.current_cause
         except Exception:
+            if self._raw is not None: self._revoke_source_channel()
             self._health_once("verified_stop_source_unavailable")
+            if self._raw is not None:
+                owner=self._decoder.owner if self._decoder is not None else None
+                try:
+                    self.reset_on_owner()
+                    if owner is not None: self.bind_decoder(owner)
+                except Exception: pass
+                return None
             self._worker.revoke()
             self._collector.invalidate()
             return None
 
     def cause_for_speech(self, first_speech_at):
+        if self._raw is not None: return self._raw.cause_for_speech(first_speech_at)
         if (type(first_speech_at) not in (int,float) or not math.isfinite(first_speech_at)
             or first_speech_at < 0):
             return None
@@ -415,17 +591,20 @@ class SherpaVerifiedStopSource:
 
     def reset_on_owner(self):
         self._check_owner()
+        # Claimability must be revoked before potentially uncertain retirement.
+        self._revoke_source_channel()
         self._worker.revoke()
         collector = self._collector
         if collector is not None and not collector.close_on_owner():
             self._health_once("verified_stop_source_unavailable")
             raise RuntimeError("complete STOP stream cleanup uncertain")
         self._collector = self._decoder = None
-        # Port mutation never occurs under helper/decoder/engine locks.
-        self._observer.close_channel(self._channel)
-        if not self._closing:
-            self._channel = self._observer.open_channel()
-        self._vad.reset()
+        if self._raw is not None:
+            if self._raw_failed or self._raw.failed:
+                raise RuntimeError("raw STOP observer unavailable")
+            self._raw.reset(None)
+        else:
+            self._vad.reset()
         if self._resampler is not None: self._resampler.reset()
         with self._lock:
             self._ordinary = None; self._intervals.clear()
@@ -433,16 +612,25 @@ class SherpaVerifiedStopSource:
         self._last = self._source_key = self._domain_key = None
         self._input_context = None; self._input_hold = False
         self._source_token, self._domain_token, self._origin_token = object(),object(),object()
+        if not self._closing:
+            channel=self._observer.open_channel()
+            with self._lock:
+                keep=not self._closing
+                if keep: self._channel=channel
+            if not keep: self._observer.close_channel(channel)
+            elif self._raw is not None: self._raw.channel=channel
 
     def request_close(self):
         with self._lock:
             self._closing = True
             collector, worker, unbound = self._collector, self._worker, self._owner is None
-        self._observer.close_channel(self._channel)
+        self._revoke_source_channel()
+        if self._raw is not None: self._raw.request_close()
         if collector is not None: collector.request_close()
         if worker is not None: worker.close(0)
         if unbound:
             self._vad = self._resampler = None
+            if self._raw is not None: self._raw.close()
         return self.closed
 
     def close_on_owner(self):
@@ -451,6 +639,7 @@ class SherpaVerifiedStopSource:
         if self._collector is not None and not self._collector.close_on_owner():
             self._health_once("verified_stop_source_unavailable")
             return False
+        if self._raw is not None and not self._raw.close(): return False
         self._vad = self._resampler = None
         self._idle.clear(); self._intervals.clear(); self._ordinary = None
         return self.closed
@@ -463,4 +652,5 @@ class SherpaVerifiedStopSource:
             count, closing = len(self._intervals), self._closing
         return {"closing":closing, "closed":self.closed, "intervals":count,
                 "collector":None if self._collector is None else self._collector.snapshot(),
-                "worker":None if self._worker is None else self._worker.snapshot()}
+                "worker":None if self._worker is None else self._worker.snapshot(),
+                "raw":None if self._raw is None else self._raw.snapshot()}

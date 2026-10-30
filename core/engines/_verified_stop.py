@@ -190,6 +190,39 @@ def _candidate_intact(candidate):
         return False
 
 
+def own_stop_source_frame(frame, config):
+    if type(frame) is not StopSourceFrame:
+        raise ValueError()
+    if (any(type(n) is not int or n < 0 for n in (frame.sequence, frame.source_start, frame.source_end))
+        or frame.source_end <= frame.source_start
+        or type(frame.reader_context) is not ReaderContext
+        or any(type(v) is not bool for v in (frame.voiced, frame.synthetic, frame.discontinuity, frame.trimmed, frame.folded))
+        or any(v is None for v in (frame.source_token, frame.domain_token, frame.origin))):
+        raise ValueError()
+    arrays = []
+    caps = (config.max_frame_samples,
+            math.ceil(config.max_frame_samples*config.gate_sample_rate/config.sample_rate)+2)
+    for value, cap in zip((frame.asr_pcm, frame.gate_pcm), caps):
+        if type(value) is not np.ndarray:
+            raise ValueError()
+        source = value
+        if source.ndim != 1 or source.size > cap or not np.issubdtype(source.dtype, np.floating):
+            raise ValueError()
+        owned = np.array(source, dtype="float32", copy=True, order="C")
+        if not owned.size or not np.isfinite(owned).all():
+            raise ValueError()
+        owned.setflags(write=False); arrays.append(owned)
+    asr, gate = arrays
+    c = config
+    if (asr.size > c.max_frame_samples
+        or gate.size > math.ceil(c.max_frame_samples*c.gate_sample_rate/c.sample_rate)+2
+        or abs(asr.size/c.sample_rate - gate.size/c.gate_sample_rate) > 1/min(c.sample_rate,c.gate_sample_rate)):
+        raise ValueError()
+    return StopSourceFrame(frame.sequence, frame.source_start, frame.source_end,
+        asr, gate, frame.reader_context, frame.source_token, frame.domain_token,
+        frame.origin, frame.voiced, frame.synthetic, frame.discontinuity, frame.trimmed, frame.folded, frame.origin_token)
+
+
 class StopBurstCollector:
     """Bounded contiguous real-PCM burst; never borrows a word-cut suffix.
 
@@ -302,36 +335,7 @@ class StopBurstCollector:
         return self.closed
 
     def _owned_frame(self, frame):
-        if type(frame) is not StopSourceFrame:
-            raise ValueError()
-        if (any(type(n) is not int or n < 0 for n in (frame.sequence, frame.source_start, frame.source_end))
-            or frame.source_end <= frame.source_start
-            or type(frame.reader_context) is not ReaderContext
-            or any(type(v) is not bool for v in (frame.voiced, frame.synthetic, frame.discontinuity, frame.trimmed, frame.folded))
-            or any(v is None for v in (frame.source_token, frame.domain_token, frame.origin))):
-            raise ValueError()
-        arrays = []
-        caps = (self.config.max_frame_samples,
-                math.ceil(self.config.max_frame_samples*self.config.gate_sample_rate/self.config.sample_rate)+2)
-        for value, cap in zip((frame.asr_pcm, frame.gate_pcm), caps):
-            if type(value) is not np.ndarray:
-                raise ValueError()
-            source = value
-            if source.ndim != 1 or source.size > cap or not np.issubdtype(source.dtype, np.floating):
-                raise ValueError()
-            owned = np.array(source, dtype="float32", copy=True, order="C")
-            if not owned.size or not np.isfinite(owned).all():
-                raise ValueError()
-            owned.setflags(write=False); arrays.append(owned)
-        asr, gate = arrays
-        c = self.config
-        if (asr.size > c.max_frame_samples
-            or gate.size > math.ceil(c.max_frame_samples*c.gate_sample_rate/c.sample_rate)+2
-            or abs(asr.size/c.sample_rate - gate.size/c.gate_sample_rate) > 1/min(c.sample_rate,c.gate_sample_rate)):
-            raise ValueError()
-        return StopSourceFrame(frame.sequence, frame.source_start, frame.source_end,
-            asr, gate, frame.reader_context, frame.source_token, frame.domain_token,
-            frame.origin, frame.voiced, frame.synthetic, frame.discontinuity, frame.trimmed, frame.folded, frame.origin_token)
+        return own_stop_source_frame(frame, self.config)
 
     def _keep_idle(self, frame):
         self._idle.append(frame); self._idle_samples += frame.asr_pcm.size

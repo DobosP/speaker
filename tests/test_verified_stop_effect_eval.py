@@ -238,3 +238,44 @@ def test_resident_worker_outcomes_are_per_case_deltas_not_previous_confirmations
     value = source_counter_delta(before, after)
     assert value["counts"] == {} and value["worker_counts"] == {"not_stop": 1}
     assert value["collector_counts"] == {"no_candidate": 1}
+
+
+def mocked_resolved_profile(monkeypatch, cfg):
+    """Profile tooling contract only; no file/model/native construction."""
+    from dataclasses import asdict
+    import core.config as config
+    import core.performance as performance
+
+    monkeypatch.setattr(config, "load_config", lambda *a, **kw: {"sherpa": asdict(cfg)})
+    monkeypatch.setattr(config, "apply_device_profile", lambda value, *a, **kw: value)
+    monkeypatch.setattr(performance, "apply_performance_mode", lambda value, *a, **kw: (value, {}))
+    metadata = object()
+    monkeypatch.setattr(config, "apply_final_stt_profile", lambda value, name: (value, metadata))
+    return metadata
+
+
+def test_v3_resolver_is_explicit_and_requires_raw_observer(monkeypatch, tmp_path):
+    from tools.verified_stop_effect_eval import resolve_profile, PROFILES, OPTIONAL_PROFILES
+    cfg = SherpaConfig(provider="cpu", asr_num_threads=2,
+        asr_final_backend="qwen_cpu", asr_final_verifier_backend="sense_voice",
+        asr_final_verifier_cpu_threads=2, asr_stop_confirmation="complete_source_v1",
+        asr_stop_observer="silero_raw_v4")
+    metadata = mocked_resolved_profile(monkeypatch, cfg)
+    resolved, actual = resolve_profile(tmp_path, tmp_path, "qwen-sensevoice-cpu-v3")
+    assert actual is metadata and resolved.asr_stop_observer == "silero_raw_v4"
+    assert PROFILES == ("qwen-sensevoice-cpu", "qwen-sensevoice-cpu-v2")
+    assert OPTIONAL_PROFILES == ("qwen-sensevoice-cpu-v3",)
+    with pytest.raises(ValueError, match="observer_mismatch"):
+        resolve_profile(tmp_path, tmp_path, "qwen-sensevoice-cpu-v2")
+
+
+@pytest.mark.parametrize("observer", ["", "admitted_vad", None])
+def test_v3_resolver_does_not_silently_use_legacy_observer(monkeypatch, tmp_path, observer):
+    from tools.verified_stop_effect_eval import resolve_profile
+    cfg = SherpaConfig(provider="cpu", asr_num_threads=2,
+        asr_final_backend="qwen_cpu", asr_final_verifier_backend="sense_voice",
+        asr_final_verifier_cpu_threads=2, asr_stop_confirmation="complete_source_v1",
+        asr_stop_observer=observer)
+    mocked_resolved_profile(monkeypatch, cfg)
+    with pytest.raises(ValueError, match="observer_mismatch"):
+        resolve_profile(tmp_path, tmp_path, "qwen-sensevoice-cpu-v3")

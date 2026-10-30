@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 import hashlib
-import io
 import json
 from pathlib import Path
 import wave
@@ -620,3 +619,69 @@ def test_attestation_reads_actual_installed_online_and_offline_config_ABIs_witho
     offline.model_config.provider = 'cuda'
     with pytest.raises(bench.QualificationError,match='native_voter_recipe_mismatch'):
         bench.attest_native_config(NS(engine=engine),cfg)
+
+
+def test_optional_v3_keeps_default_two_profile_grid_and_requires_explicit_selection(tmp_path):
+    assert bench.PROFILES == ('qwen-sensevoice-cpu', 'qwen-sensevoice-cpu-v2')
+    assert bench.parser().parse_args([]).profiles == list(bench.PROFILES)
+    output = tmp_path / 'v3-plan'
+    assert bench.main(['--output-dir', str(output), '--profiles',
+                       'qwen-sensevoice-cpu-v2', 'qwen-sensevoice-cpu-v3']) == 0
+    plan = bench.read_private_json(output / 'plan.json')
+    assert len(plan['cells']) == 8
+    assert {row['profile'] for row in plan['cells']} == {'qwen-sensevoice-cpu-v2', 'qwen-sensevoice-cpu-v3'}
+    assert plan['native_models_run'] is False
+    assert any('does not exercise the capture observer' in limit for limit in plan['limits'])
+
+
+def test_three_profile_grid_is_not_silently_expanded(tmp_path):
+    output = tmp_path / 'three'
+    assert bench.main(['--output-dir', str(output), '--profiles', *bench.SUPPORTED_PROFILES]) == 1
+    assert not output.exists()
+
+
+def test_same_case_comparison_uses_explicit_v2_v3_pair():
+    old = mask_packet([1, 2, 4], [True, True, False])
+    candidate = mask_packet([1, 1, 4], [True, True, False])
+    pair = ('qwen-sensevoice-cpu-v2', 'qwen-sensevoice-cpu-v3')
+    cells = {(pair[0], 'semantic32', False): old, (pair[1], 'semantic32', False): candidate}
+    assert bench.compare_profile_masks(cells) == []
+    rows = bench.compare_profile_masks(cells, profiles=pair)
+    assert len(rows) == 1 and rows[0]['passed'] is True
+    assert rows[0]['repeats'][0]['old_correct_positive_count'] == 1
+    assert rows[0]['repeats'][0]['candidate_correct_positive_count'] == 2
+    candidate['repeats'][1]['outcome_codes'][0] = 2
+    candidate['repeats'][1]['actual_STOP'][0] = False
+    assert bench.compare_profile_masks(cells, profiles=pair)[0]['passed'] is False
+
+
+@pytest.mark.parametrize('profiles', [(), ('qwen-sensevoice-cpu-v3',),
+    ('qwen-sensevoice-cpu-v3', 'qwen-sensevoice-cpu-v3'), ('other', 'qwen-sensevoice-cpu-v3')])
+def test_invalid_comparison_pair_is_rejected(profiles):
+    with pytest.raises(bench.QualificationError, match='invalid_comparison_profiles'):
+        bench.compare_profile_masks({}, profiles=profiles)
+
+
+def test_v3_file_replay_report_must_disclaim_capture_observer_coverage(tmp_path):
+    c = corpus(tmp_path, ('Stop.',) + ('A public request.',) * 5, kind='mic6')
+    class Session:
+        def replay(self, *args, **kwargs): return effect()
+    result = bench.evaluate_corpus(c, Session(), sample_loader=lambda *_: np.zeros(1))
+    identity = {'head': 'a' * 40, 'sha256': 'b' * 64, 'harness_sha256': 'c' * 64}
+    request = {'profile': 'qwen-sensevoice-cpu-v3', 'cohort': 'mic6', 'own_TTS': False,
+        'expected_source': identity, 'parent_network_namespace_inode': 10, 'parent_PID_namespace_inode': 20}
+    report = {'schema_version': 1, 'profile': request['profile'], 'cohort': 'mic6',
+        'own_TTS': False, 'selection_impl': 'complete_file_replay', 'fresh_primary_stream_per_case': True,
+        'requested_raw_capture_observer': True, 'capture_observer_exercised': False,
+        'bindings': {'source': identity}, 'pre_post_bindings_equal': True,
+        'runtime_close_receipt': close_receipt(),
+        'envelope': {'CPU_mask': [0, 2], 'network_namespace_inode': 11,
+            'network_namespace_differs_from_parent': True, 'PID_namespace_inode': 21,
+            'PID_namespace_differs_from_parent': True, 'core_dump_bytes': 0,
+            'audio_and_GPU_devices_absent': True, 'isolated_python': True,
+            'no_user_site': True, 'no_bytecode_writes': True}, **result}
+    assert bench.validate_child_report(report, request) == report
+    for field, value in [('capture_observer_exercised', True), ('requested_raw_capture_observer', False)]:
+        altered = deepcopy(report); altered[field] = value
+        with pytest.raises(bench.QualificationError, match='capture_observer_scope_mismatch'):
+            bench.validate_child_report(altered, request)

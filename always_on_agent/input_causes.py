@@ -80,6 +80,10 @@ class InputObservationPort:
         """Whether this observation may still verify/publish a STOP proposal."""
         return self._registry._stop_current(cause)
 
+    def is_preserved(self, cause: SourceCause, original_reader_context: ReaderContext) -> bool:
+        """Read one exact still-current own-barge continuation; grant no effect."""
+        return self._registry._preserved(cause, original_reader_context)
+
 
 class InputCauseRegistry:
     """One ordered source ledger; runtime serializes privileged effects itself.
@@ -141,6 +145,17 @@ class InputCauseRegistry:
     def _stop_current(self, cause: SourceCause) -> bool:
         with self._lock:
             return self._stop_current_locked(cause)
+
+    def _preserved(self, cause: SourceCause, original_reader_context: ReaderContext) -> bool:
+        # Registry facts only: no Runtime/effect lock, callback, admission,
+        # generation change or inferred equivalence of reader integer fields.
+        with self._lock:
+            entry = self._valid_locked(cause)
+            return bool(type(original_reader_context) is ReaderContext
+                        and entry is not None and entry.channel is not None
+                        and entry.promoted and entry.context is original_reader_context
+                        and original_reader_context is not self.context_cell.value
+                        and self._stop_current_locked(cause))
 
     def _insert_locked(self, cause: SourceCause, entry: _Entry) -> None:
         self._entries[cause] = entry

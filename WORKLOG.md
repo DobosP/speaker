@@ -2146,3 +2146,85 @@ continuous-probe fakes142pass4.48s. Root and independent static inference-only
 GO; no production changes, weights/inference/default activation or live test.
 Prospective CPU-only experimental inputs must bind this source and installed
 ORT/native binaries before inference; original files remain unmodified.
+
+## 2026-10-30 — raw VAD parity passes; wider beam does not improve STOP
+
+Valid until: frozen B11 source/inputs/runtime/recipes change — then treat as history.
+
+Raw-beam-research01 executed all6 serial cells, both repeats, CPU0,2/no GPU,
+audio/net/core and4GiB sampled bound; all owners/workers/leases/processes closed.
+Four rawcells cover disjoint3+40 original files, generated public32 continuous
+and fixed longest public ordinal19 repeated22 times/400510samples/25.031875s.
+Every native/emulator admission/queue comparison agrees. Stress observes17
+forced blocks eachrepeat; no natural quiet/STOP proof is attributed to them.
+Rawpeaks180.10–188.02MiB. Both beams remain6/9 agreements,0/23 false, no duplicate
+or unmatched proposals, same ordinals1/3/5/6/7/18; quality remains false.
+Beam4/8 wall158.08/158.30s, peak662.29/660.41MiB; source pacing is separate
+from10.85/12.60s beam4 capture processing. No beam8 adoption or live claim.
+
+Independent audit checks208 tracechunks/13262windows/4288blocks, source/setup/
+model/native/profile/config pins and numeric summaries. Reportc270dc08...,
+summaryb036d9f2..., reviewad46191e..., rawsourceartifactreceipt81fd6294....
+Public diagnosticc9f3e607... proves highconfidence stop/quiet run8window clocks
+224ms despite256ms coverage; native250ms admission misses both. Cancel has13
+positivewindows/native admission but lexical miss. Latest small reproducible
+setup/config/operator/analysis scripts are retained in the privatepacket;
+no workspace/model/audio/cache copy or historical tree pruning. All logs kept.
+
+Automatic approval initially rejected privateconfig retention before execution
+because it might contain credentials. A field-name/pattern/presence-only scan
+found none, printed no values, and the safe retry added that check plus exact
+checked-byte copying. Scanreceiptfa429ee4...; retry accepted. Config hashes stay
+fce70a3a.../a57c329e... and every historical model-relevant binding is unchanged.
+
+Successor worktree codex/raw-stop-onsets adds explicit optional v3 profile and
+pre-device pinnedVAD/CPU-runtime checks. Old profiles/defaults retained, beam4
+kept, logical rate must already be16k. Profile/readiness/setup adjacent363pass
+5.04s (2inherited warnings), newrawprofile30pass1.82s; initial enumeration-only
+fixture failure corrected by adding v3 to its exact accepted-name tuple.
+Producer integration and new-source native/effect/full-gate work remain open.
+
+Raw-pair-screen01 on frozenB11:32 fixed public generated-component intervals,
+eachwith800ms existingdeclaredquiet margins,2repeats/128 unhinted independent
+rawmodelcalls. Qwen8/9 misses18, Sense8/9 misses2(cancel); conjunction7/9 and
+0/23false both repeats. Voter retained, no fallback/product adoption. Pair
+correctpositive sequentialcompute(n7)p50/p95 2.007/2.443s then2.000/3.193s;
+startup4.341s/peak1516134400B/wall159.501s, no live/EOU/effect authority.
+Allmodels/childclosedreaped,pinsunchanged; report4cdf3922.../summarya1226668...;
+retainedanalysis recount all64bindings/masks/counts. Packet244KiB includes small
+reproducible setup/analysis/results, no audio/models/cache/workspace copy.
+ParentCPU4,6 preflight failed beforeNN; retainedreceipt d4e3877e... and renamed
+only the provenemptycell directory, then exactfrozenretry parentCPU0,2. No
+post-resultadaptation, deletion or quality masking. Testhold released afterward.
+
+Root added read-only exactpreserved-cause query and7 adversarialregistry cases;
+with100ms-profile checks, input/profile76pass2.29s. Added newrawpolicy modules
+to full capture/AMI/Microsoft audit inventories while retaining exact eager
+subsets; no lazy policy source was removed from provenance coverage.
+
+## 2026-10-30 — raw-source and actual scripted-effect software checkpoint
+
+Valid until: this source/harness changes — then treat as history.
+
+V3core314affected fakes5.72s/67newrawsource; independent150pure4.15s/staticGO.
+Fullclosed-source geometry/hashes, actionFIFO/one-use, rawcarry/quiet/forced
+recovery, exactpreservedcause/SG+1/samePG and monotoniccapturedTTS/identityveto
+covered. Actualpublisher/runtime/Senseworker unchanged. Quiet-preroll generation
+uses immutablefirstpotential playbackfacts withoutchangingoriginalPCM/origin.
+EarlierrealisticSG fake exposedlostcauseafterbase_complete clearedits_cause;
+actualoriginalUnit/cause binding now survivescompletion, no guard bypass.
+
+Harness/output/tool91fakes23.12s, independentstaticGO. RealScriptedtransport,
+managedowner/Runtime/scheduler andexactseed/cut/events, no caller-mintedproof.
+Rootnulloutput3fakes1.00s cover actualgeneration/flag andSTOPduringhistorylookup
+orafterbegin-beforebinding; callbacksoutsideReceiptLocks. Headlessconfiguredlazy
+speaker capability followsactualunverified-route authority, UNKNOWN/no calibrated
+roomproof; mandatoryunsupportedidentity refusesratherthanstrippingconfiguration.
+Earlierfakes missedrealPGchanges/atomicoutput/cleanup; allfixedbeforeNN. One
+late-vote race test now waits onread-onlyEOF-observed eventbeforegeneration
+rotation; no sourcecompletion/quiet/authorityeffect added bythat event.
+
+Input/profile76pass2.29s andsource-audit13pass5.93s/195deselected. Fullcapture
+audit42 andAMI68 retainnewlazyrawpolicycode; eager35/61 unchanged. Rootscoped
+Ruff/docs/whitespace clean. FullCI andnewsourceNativebench pending; default,
+canonicalprofile selection, mic/doctor/phone/live untouched.

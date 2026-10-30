@@ -30,6 +30,8 @@ from tools import english_asr_benchmark as inputs
 from tools import english_asr_scoring as scoring
 
 PROFILES = ('qwen-sensevoice-cpu', 'qwen-sensevoice-cpu-v2')
+OPTIONAL_PROFILES = ('qwen-sensevoice-cpu-v3',)
+SUPPORTED_PROFILES = PROFILES + OPTIONAL_PROFILES
 COHORTS = ('mic6', 'owner37', 'semantic32', 'stress61')
 COUNTS = {'mic6': (6, 1), 'owner37': (37, 2), 'semantic32': (32, 9), 'stress61': (61, 0)}
 SEMANTIC_SHA = '81133892d2d8c82f4322288122677916b4e91f2e9bb02997c7492962e719551b'
@@ -575,7 +577,7 @@ def _request(value):
         'config_root', 'asset_root', 'corpus_root', 'manifest', 'expected_source',
         'parent_network_namespace_inode', 'parent_PID_namespace_inode', 'public_output_plan'}
     if (type(value) is not dict or set(value) != required or value.get('schema_version') != 1
-        or value.get('profile') not in PROFILES or value.get('cohort') not in COHORTS
+        or value.get('profile') not in SUPPORTED_PROFILES or value.get('cohort') not in COHORTS
         or type(value.get('own_TTS')) is not bool or value.get('repeats') != REPEATS
         or value['own_TTS'] and value['cohort'] != 'semantic32'):
         raise QualificationError('invalid_worker_request')
@@ -636,6 +638,8 @@ def run_child(request_path, result_path):
     report = {'schema_version': 1, 'profile': request['profile'], 'cohort': request['cohort'],
               'own_TTS': request['own_TTS'], 'selection_impl': 'complete_file_replay',
               'fresh_primary_stream_per_case': True,
+              'requested_raw_capture_observer': bool(getattr(cfg, 'asr_stop_observer', '') == 'silero_raw_v4'),
+              'capture_observer_exercised': False,
               'envelope': envelope, 'bindings': before,
               'pre_post_bindings_equal': True, 'runtime_close_receipt': lifecycle,
               'audio_seconds_per_repeat': corpus.seconds, 'native_config': native_config,
@@ -677,7 +681,7 @@ def _validate_no_text_tree(value, *, depth=0):
                  'openai-whisper-english-stdlib-port', '1', 'v20250625', 'normalized_whitespace',
                  'joined_normalized_tokens', 'MIT', 'source_code_and_asset_bytes_only', 'complete_file_replay',
                  'cpu', 'modified_beam_search', 'greedy_search'}
-        if value not in fixed and value not in PROFILES + COHORTS and not re.fullmatch(r'[0-9a-f]{40,64}|[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}', value):
+        if value not in fixed and value not in SUPPORTED_PROFILES + COHORTS and not re.fullmatch(r'[0-9a-f]{40,64}|[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,2}', value):
             raise QualificationError('text_in_child_report')
         return
     if type(value) is list:
@@ -717,6 +721,10 @@ def validate_child_report(value, request):
         or value.get('selection_impl') != 'complete_file_replay'
         or value.get('fresh_primary_stream_per_case') is not True):
         raise QualificationError('child_envelope_mismatch')
+    if request['profile'] in OPTIONAL_PROFILES and (
+        value.get('requested_raw_capture_observer') is not True
+        or value.get('capture_observer_exercised') is not False):
+        raise QualificationError('child_capture_observer_scope_mismatch')
     validate_close_receipt(value.get('runtime_close_receipt'))
     for index, repeat in enumerate(value['repeats'], 1):
         counts = repeat.get('counts', {})
@@ -769,12 +777,15 @@ def validate_outcome_sidecar(value, report):
     return value
 
 
-def compare_profile_masks(cells):
+def compare_profile_masks(cells, profiles=PROFILES):
     """Same-case legacy retention, separately for each cohort and repeat."""
+    if (type(profiles) not in (tuple, list) or len(profiles) != 2
+        or len(set(profiles)) != 2 or any(profile not in SUPPORTED_PROFILES for profile in profiles)):
+        raise QualificationError('invalid_comparison_profiles')
     result = []
     for cohort, own_tts in [(cohort, False) for cohort in COHORTS] + [('semantic32', True)]:
-        old = cells.get((PROFILES[0], cohort, own_tts))
-        candidate = cells.get((PROFILES[1], cohort, own_tts))
+        old = cells.get((profiles[0], cohort, own_tts))
+        candidate = cells.get((profiles[1], cohort, own_tts))
         if old is None or candidate is None:
             continue
         if old['corpus_sha256'] != candidate['corpus_sha256']:
@@ -819,7 +830,8 @@ def make_plan(args):
                    'actual ASR/controller; blocked local assistant; simulated null output; no real LLM/TTS',
                    'old Mic6 human recordings and Owner37 scripted provenance kept separate',
                    'semantic32 direct VITS and stress61 synthetic negatives are separate diagnostics',
-                   'optional own-TTS uses public played-output context; no physical acoustic echo claim']}
+                   'optional own-TTS uses public played-output context; no physical acoustic echo claim',
+                   'complete-file replay does not exercise the capture observer; raw-onset authority needs separate source-end effects']}
 
 
 def run_parent(args):
@@ -889,8 +901,9 @@ def run_parent(args):
         write_private_json(output / f'cell-{index:02d}-receipt.json', cell_result)
         if source_binding(root) != expected:
             raise QualificationError('parent_source_changed')
-    comparisons = compare_profile_masks(private_masks)
+    comparisons = compare_profile_masks(private_masks, profiles=tuple(args.profiles)) if len(args.profiles) == 2 else []
     report = {'schema_version': 1, 'same_case_comparisons': comparisons,
+        'comparison_profiles': list(args.profiles) if len(args.profiles) == 2 else None,
         'all_available_same_case_comparisons_passed': all(item['passed'] for item in comparisons) if comparisons else None,
         'status': 'complete' if all(r['status'] == 'complete' for r in reports) else 'failed',
         'source': expected, 'cohorts_kept_separate': True, 'both_repeats_retained': True,
@@ -914,7 +927,7 @@ def parser():
     p.add_argument('--owner37', type=Path)
     p.add_argument('--semantic32', type=Path, default=Path('/home/dobo/work/_temp/codex__stop-cpu-benchmarks/semantic-vits/manifest.json'))
     p.add_argument('--stress61', type=Path)
-    p.add_argument('--profiles', nargs='+', choices=PROFILES, default=list(PROFILES))
+    p.add_argument('--profiles', nargs='+', choices=SUPPORTED_PROFILES, default=list(PROFILES))
     p.add_argument('--cohorts', nargs='+', choices=COHORTS, default=list(COHORTS))
     p.add_argument('--include-own-tts', action='store_true')
     p.add_argument('--public-output-plan', type=Path, default=Path('/home/dobo/work/_temp/codex__stop-cpu-benchmarks/tts-plan.json'))
@@ -935,7 +948,7 @@ def main(argv=None):
             if args.worker_request is None or args.worker_result is None:
                 raise QualificationError('worker_arguments_incomplete')
             return run_child(args.worker_request, args.worker_result)
-        if args.output_dir is None or not 0 < args.timeout_seconds <= 1200 or len(set(args.profiles)) != len(args.profiles) or len(set(args.cohorts)) != len(args.cohorts):
+        if args.output_dir is None or not 1 <= len(args.profiles) <= 2 or not 0 < args.timeout_seconds <= 1200 or len(set(args.profiles)) != len(args.profiles) or len(set(args.cohorts)) != len(args.cohorts):
             raise QualificationError('invalid_parent_arguments')
         if args.execute and (type(args.expected_source_sha256) is not str or not _SHA.fullmatch(args.expected_source_sha256)):
             raise QualificationError('explicit_source_freeze_required')

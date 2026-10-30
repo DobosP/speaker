@@ -16,6 +16,8 @@ import time
 from pathlib import Path
 
 PROFILES = ("qwen-sensevoice-cpu", "qwen-sensevoice-cpu-v2")
+OPTIONAL_PROFILES = ("qwen-sensevoice-cpu-v3",)
+SUPPORTED_PROFILES = PROFILES + OPTIONAL_PROFILES
 PUBLIC_SEED_QUERY = "Tell me a public story."
 PUBLIC_HELD_OUTPUT = "A public answer is in progress."
 
@@ -87,7 +89,7 @@ def resolve_profile(config_root, asset_root, profile):
     from core.performance import apply_performance_mode
     from core.engines.sherpa import SherpaConfig
 
-    if profile not in PROFILES:
+    if profile not in SUPPORTED_PROFILES:
         raise ValueError("effect_profile_invalid")
     config_root = Path(config_root)
     asset_root = Path(asset_root)
@@ -134,8 +136,11 @@ def resolve_profile(config_root, asset_root, profile):
         or cfg.asr_final_verifier_cpu_threads != 2
     ):
         raise ValueError("effect_profile_not_CPU")
-    if (profile.endswith("-v2")) != (cfg.asr_stop_confirmation == "complete_source_v1"):
+    if (profile in PROFILES[1:] + OPTIONAL_PROFILES) != (cfg.asr_stop_confirmation == "complete_source_v1"):
         raise ValueError("effect_profile_policy_mismatch")
+    expected_observer = "silero_raw_v4" if profile in OPTIONAL_PROFILES else ""
+    if getattr(cfg, "asr_stop_observer", "") != expected_observer:
+        raise ValueError("effect_profile_observer_mismatch")
     return cfg, metadata
 
 
@@ -197,7 +202,7 @@ def source_counter_delta(before, after):
 class ProductEffectSession:
     """One real engine/runtime/model set per corpus and recipe, never restarted per clip."""
 
-    def __init__(self, cfg, *, engine_base=None, runtime_builder=None):
+    def __init__(self, cfg, *, engine_base=None, runtime_builder=None, output_engine_factory=None):
         from always_on_agent.events import Mode
         from core.app import build_runtime
         from core.engines.file_replay import FileReplayEngine
@@ -213,7 +218,7 @@ class ProductEffectSession:
         self.own_ref = ""
         self._closed = False
         base = FileReplayEngine if engine_base is None else engine_base
-        self.engine = held_output_engine_type(base)(
+        self.engine = (held_output_engine_type if output_engine_factory is None else output_engine_factory)(base)(
             cfg, asr_only=True, trace=self.trace
         )
         builder = build_runtime if runtime_builder is None else runtime_builder

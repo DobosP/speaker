@@ -18,6 +18,52 @@ def test_reader_cell_is_lock_free_and_does_not_call_anything():
     assert not any(hasattr(port, name) for name in ('admit', 'claim_stop', 'advance_epoch', 'reserve_explicit'))
 
 
+def test_preserved_query_binds_exact_once_promoted_audio_and_original_reader():
+    registry, port, channel, original = setup()
+    cause = port.register_audio(channel, original, 10)
+    assert not port.is_preserved(cause, original)
+    assert registry.advance_epoch(1, preserve_cause=cause)
+    current = port.context_cell.value
+    before = (current, tuple(registry._entries), vars(registry._entries[cause]).copy())
+    assert current is not original and port.is_preserved(cause, original)
+    assert not port.is_preserved(cause, current)
+    assert not port.is_preserved(cause, replace(original))
+    assert not port.is_preserved(cause, None)
+    assert not port.is_preserved(None, original)
+    assert before == (port.context_cell.value, tuple(registry._entries), vars(registry._entries[cause]).copy())
+    assert not registry.advance_epoch(2, preserve_cause=cause)
+    assert not port.is_preserved(cause, original)
+
+
+@pytest.mark.parametrize("revocation", ["explicit", "channel", "epoch", "consumed", "newer"])
+def test_preserved_query_observes_every_later_stop_fence(revocation):
+    registry, port, channel, original = setup()
+    cause = port.register_audio(channel, original, 10)
+    assert registry.advance_epoch(1, preserve_cause=cause)
+    assert port.is_preserved(cause, original)
+    if revocation == "explicit": registry.reserve_explicit()
+    elif revocation == "channel": port.close_channel(channel)
+    elif revocation == "epoch": registry.advance_epoch(2)
+    elif revocation == "consumed": assert registry.claim_stop(cause)
+    else:
+        newer = port.register_audio(channel, port.context_cell.value, 20)
+        assert port.is_live(newer)
+        assert registry.can_admit(cause)  # Observation still cannot fence an ordinary final.
+    assert not port.is_preserved(cause, original)
+
+
+def test_preserved_query_cannot_accept_foreign_or_explicit_causes():
+    registry, port, channel, original = setup()
+    foreign_registry, foreign_port, foreign_channel, foreign_reader = setup()
+    foreign = foreign_port.register_audio(foreign_channel, foreign_reader, 10)
+    cause = port.register_audio(channel, original, 10)
+    assert registry.advance_epoch(1, preserve_cause=cause)
+    assert not port.is_preserved(foreign, original)
+    assert not port.is_preserved(cause, foreign_reader)
+    explicit = registry.reserve_explicit()
+    assert not port.is_preserved(explicit, port.context_cell.value)
+
+
 def test_observed_newer_stop_does_not_fence_older_asr_final_promotion():
     registry, port, channel, context = setup()
     a = port.register_audio(channel, context, 10)

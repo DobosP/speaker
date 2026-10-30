@@ -2037,6 +2037,8 @@ class SherpaConfig:
     asr_num_threads: int = 0
     # Explicit complete-source recipe; ordinary profiles retain legacy control admission.
     asr_stop_confirmation: str = ""
+    # Explicit STOP-only acoustic observer; ordinary ASR keeps its native VAD.
+    asr_stop_observer: str = ""
     tts_num_threads: int = 0
 
     @classmethod

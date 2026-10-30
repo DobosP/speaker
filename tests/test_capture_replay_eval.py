@@ -74,6 +74,7 @@ def test_evaluator_provenance_includes_streaming_decode_sources() -> None:
         "always_on_agent/input_causes.py", "always_on_agent/stop_admission.py",
         "core/engines/_qwen_assets.py", "core/engines/_sense_voice.py",
         "core/engines/_verified_stop.py", "core/engines/_sherpa_verified_stop.py",
+        "core/engines/_silero_raw_v4.py", "core/engines/_raw_stop_source.py",
     } <= set(default_files)
     assert set(evaluate._LAZY_VERIFIED_STOP_AUDIT_FILES) <= set(default_files)
     assert set(evaluate._EAGER_EVALUATOR_SOURCE_FILES) < set(default_files)
@@ -1390,7 +1391,7 @@ def test_evaluator_async_mode_uses_schema_four_and_real_worker_harness(
     assert report["engine"]["final_execution"] == (
         "post-capture-dedicated-worker-drain"
     )
-    assert report["engine"]["evaluator_source_files"] == 40
+    assert report["engine"]["evaluator_source_files"] == 42
     assert "PRIVATE" not in json.dumps(evidence, sort_keys=True)
     payload = (
         json.dumps(report, sort_keys=True, separators=(",", ":")).encode("utf-8")

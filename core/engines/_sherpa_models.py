@@ -199,9 +199,16 @@ def build_recognizer(c: "SherpaConfig"):
     signature. An explicitly selected model-specific hotword context instead
     fails closed when the installed runtime cannot accept it; otherwise an A/B
     could silently measure an un-biased recognizer."""
+    stop_mode = getattr(c, "asr_stop_confirmation", "")
+    stop_observer = getattr(c, "asr_stop_observer", "")
+    stop_block = getattr(c, "block_sec", .1)
+    if (type(stop_observer) is not str or stop_observer not in {"", "silero_raw_v4"}
+        or (stop_observer and (stop_mode != "complete_source_v1"
+                              or type(c.sample_rate) is not int or c.sample_rate != 16000
+                              or type(stop_block) not in (int, float) or stop_block != .1))):
+        raise ValueError("verified_stop_observer_recipe_invalid")
     if not c.asr_encoder:
         return None
-    stop_mode = getattr(c, "asr_stop_confirmation", "")
     if stop_mode:
         if (stop_mode != "complete_source_v1" or c.provider != "cpu"
             or c.resolved_asr_threads != 2 or c.asr_decoding_method != "modified_beam_search"
@@ -210,6 +217,10 @@ def build_recognizer(c: "SherpaConfig"):
         from ._qwen_assets import validate_giga_streaming_paths
         validate_giga_streaming_paths({role: getattr(c, "asr_" + role)
                                       for role in ("encoder", "decoder", "joiner", "tokens")})
+        if stop_observer:
+            from ._silero_raw_v4 import validate_raw_v4_model, validate_raw_v4_runtime
+            validate_raw_v4_model(c.vad_model)
+            validate_raw_v4_runtime()
     import sherpa_onnx
 
     kwargs = dict(

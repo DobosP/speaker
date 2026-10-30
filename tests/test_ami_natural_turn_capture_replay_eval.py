@@ -430,7 +430,7 @@ def test_fake_run_preserves_generic_report_and_scores_overlap_min_order(
     )
     assert report["execution"] == {
         "closure_sha256": subject._closure_sha256(),
-        "source_files": 66,
+        "source_files": 68,
     }
     assert "brief answer host phrase" not in json.dumps(report, sort_keys=True)
 
@@ -1044,7 +1044,7 @@ print(json.dumps(files))
     assert json.loads(completed.stdout) == list(subject._EAGER_SOURCE_FILES)
     assert "always_on_agent/input_causes.py" in subject._EAGER_SOURCE_FILES
     assert len(subject._EAGER_SOURCE_FILES) == 61
-    assert len(subject._SOURCE_FILES) == 66
+    assert len(subject._SOURCE_FILES) == 68
     assert set(subject._EAGER_SOURCE_FILES) < set(subject._SOURCE_FILES)
     assert set(subject._SOURCE_FILES) - set(subject._EAGER_SOURCE_FILES) == {
         "always_on_agent/stop_admission.py",
@@ -1052,6 +1052,8 @@ print(json.dumps(files))
         "core/engines/_sense_voice.py",
         "core/engines/_sherpa_verified_stop.py",
         "core/engines/_verified_stop.py",
+        "core/engines/_silero_raw_v4.py",
+        "core/engines/_raw_stop_source.py",
     }
 
 

@@ -96,6 +96,8 @@ def check_sherpa_models(
     *,
     include_tts: bool = True,
     include_kws: bool = True,
+    raw_stop_model_validator: Optional[Callable[[str], None]] = None,
+    raw_stop_runtime_validator: Optional[Callable[[], None]] = None,
 ) -> Check:
     sherpa = (config or {}).get("sherpa", {}) or {}
     problems: list[str] = []
@@ -133,6 +135,21 @@ def check_sherpa_models(
         require(key)
 
     stop_mode = sherpa.get("asr_stop_confirmation", "")
+    stop_observer = sherpa.get("asr_stop_observer", "")
+    if type(stop_observer) is not str or stop_observer not in {"", "silero_raw_v4"}:
+        problems.append("verified STOP observer is unsupported")
+    if stop_observer == "silero_raw_v4":
+        rate = sherpa.get("sample_rate", 16000)
+        block = sherpa.get("block_sec", .1)
+        if (stop_mode != "complete_source_v1" or type(rate) is not int or rate != 16000
+            or type(block) not in (int, float) or block != .1):
+            problems.append("raw STOP observer requires complete-source control, logical 16000 Hz and 100 ms blocks")
+        try:
+            from .engines._silero_raw_v4 import validate_raw_v4_model, validate_raw_v4_runtime
+            (raw_stop_model_validator or validate_raw_v4_model)(sherpa.get("vad_model", ""))
+            (raw_stop_runtime_validator or validate_raw_v4_runtime)()
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+            problems.append("raw STOP observer needs its pinned Silero v4 model and CPU ONNX Runtime")
     if stop_mode:
         if (stop_mode != "complete_source_v1" or sherpa.get("provider") != "cpu"
             or type(sherpa.get("asr_num_threads")) is not int or sherpa.get("asr_num_threads") != 2
@@ -343,11 +360,16 @@ def check_sherpa_models(
         require("denoise_model")
 
     if problems:
+        hint = "python -m tools.setup_models  # writes config.local.json"
+        if stop_observer == "silero_raw_v4":
+            hint = ("restore the pinned Silero v4 model; "
+                    "python -m pip install -r requirements-stop-cpu.txt; "
+                    "keep logical 16000 Hz and 100 ms blocks")
         return Check(
             "sherpa models",
             False,
             "; ".join(problems) + " (config.json/config.local.json)",
-            "python -m tools.setup_models  # writes config.local.json",
+            hint,
         )
     detail = (
         "selected ASR + TTS/frontend paths set"

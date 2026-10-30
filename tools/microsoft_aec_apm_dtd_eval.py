@@ -161,6 +161,8 @@ _STRICT_STOP_AUDIT_FILES = (
     "core/engines/_sense_voice.py",
     "core/engines/_sherpa_verified_stop.py",
     "core/engines/_verified_stop.py",
+    "core/engines/_silero_raw_v4.py",
+    "core/engines/_raw_stop_source.py",
 )
 # Keep lazy policy files bound without pretending they were eagerly imported.
 _CLOSURE_FILES = tuple(

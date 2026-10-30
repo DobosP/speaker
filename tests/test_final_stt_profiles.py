@@ -222,6 +222,7 @@ def test_unknown_or_unsafe_profile_name_is_rejected():
         "qwen-sensevoice-cpu",
         "qwen-parakeet-cpu",
         "qwen-sensevoice-cpu-v2",
+        "qwen-sensevoice-cpu-v3",
     )
 
 

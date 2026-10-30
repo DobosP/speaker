@@ -1261,6 +1261,8 @@ def test_lazy_stop_policy_bytes_remain_bound_in_full_audit(
         "core/engines/_sense_voice.py",
         "core/engines/_sherpa_verified_stop.py",
         "core/engines/_verified_stop.py",
+        "core/engines/_silero_raw_v4.py",
+        "core/engines/_raw_stop_source.py",
     }
     assert not set(subject._STRICT_STOP_AUDIT_FILES) & set(subject._EAGER_LOCAL_IMPORT_FILES)
     for relative in subject._CLOSURE_FILES:

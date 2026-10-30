@@ -61,6 +61,7 @@ _FINAL_STT_PROFILE_SPECS = {
     "qwen-sensevoice-cpu": ("qwen_cpu", "sense_voice", 2),
     "qwen-parakeet-cpu": ("qwen_cpu", "parakeet_tdt_cpu", 2),
     "qwen-sensevoice-cpu-v2": ("qwen_cpu", "sense_voice", 2),
+    "qwen-sensevoice-cpu-v3": ("qwen_cpu", "sense_voice", 2),
 }
 _FINAL_STT_PROFILE_EXTRA_FIELDS = {
     "qwen-sensevoice-cpu": {"asr_num_threads": 2},
@@ -70,9 +71,16 @@ _FINAL_STT_PROFILE_EXTRA_FIELDS = {
         "asr_decoding_method": "modified_beam_search", "asr_max_active_paths": 4,
         "asr_stop_confirmation": "complete_source_v1",
     },
+    "qwen-sensevoice-cpu-v3": {
+        "provider": "cpu", "asr_num_threads": 2,
+        "asr_decoding_method": "modified_beam_search", "asr_max_active_paths": 4,
+        "asr_stop_confirmation": "complete_source_v1",
+        "asr_stop_observer": "silero_raw_v4",
+    },
 }
 _FINAL_STT_PROFILE_STREAM_PATHS = {
     "qwen-sensevoice-cpu-v2": frozenset({"asr_encoder", "asr_decoder", "asr_joiner", "asr_tokens"}),
+    "qwen-sensevoice-cpu-v3": frozenset({"asr_encoder", "asr_decoder", "asr_joiner", "asr_tokens"}),
 }
 FINAL_STT_PROFILE_NAMES = tuple(_FINAL_STT_PROFILE_SPECS)
 _FINAL_STT_PROFILE_NAME_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -294,7 +302,19 @@ def apply_final_stt_profile(
         for profile_name, value in profiles.items()
     }
     selected = validated[name]
-    effective = deep_merge(config, {"sherpa": dict(selected["sherpa"])})
+    selected_fields = dict(selected["sherpa"])
+    # An explicit observer cannot leak from a previously applied v3 recipe
+    # into another profile whose metadata does not declare that observer.
+    if "asr_stop_observer" not in selected_fields and "asr_stop_observer" in (config.get("sherpa") or {}):
+        selected_fields["asr_stop_observer"] = ""
+    effective = deep_merge(config, {"sherpa": selected_fields})
+    if selected_fields.get("asr_stop_observer") == "silero_raw_v4":
+        rate = effective["sherpa"].get("sample_rate", 16000)
+        if type(rate) is not int or rate != 16000:
+            raise ValueError("raw STOP observer requires the existing logical 16000 Hz domain")
+        block = effective["sherpa"].get("block_sec", .1)
+        if type(block) not in (int, float) or block != .1:
+            raise ValueError("raw STOP observer requires the existing 100 ms capture blocks")
     metadata = FinalSttProfileMetadata(
         name=name,
         sha256=_canonical_profile_sha256(selected),
@@ -345,8 +365,8 @@ def add_qwen_parakeet_profile(
 
 
 
-def add_qwen_verified_stop_profile(
-    config: dict, *, qwen_model_dir: str, sense_voice_dir: str, streaming_model_dir: str,
+def _add_qwen_complete_stop_profile(
+    config: dict, *, qwen_model_dir: str, sense_voice_dir: str, streaming_model_dir: str, name: str,
 ) -> dict:
     """Add one explicit complete-source recipe; preserve every selected/default value."""
     import copy
@@ -356,7 +376,8 @@ def add_qwen_verified_stop_profile(
     for value in (qwen_model_dir, sense_voice_dir, streaming_model_dir):
         if type(value) is not str or not value or "\x00" in value:
             raise ValueError("verified STOP profile requires local model directories")
-    name = "qwen-sensevoice-cpu-v2"
+    if name not in {"qwen-sensevoice-cpu-v2", "qwen-sensevoice-cpu-v3"}:
+        raise ValueError("unsupported complete-source CPU profile")
     effective = copy.deepcopy(config)
     profiles = effective.get("final_stt_profiles")
     if not isinstance(profiles, dict):
@@ -376,6 +397,24 @@ def add_qwen_verified_stop_profile(
     _validate_final_stt_profile(name, profile)
     profiles[name] = profile
     return effective
+
+
+def add_qwen_verified_stop_profile(
+    config: dict, *, qwen_model_dir: str, sense_voice_dir: str, streaming_model_dir: str,
+) -> dict:
+    """Retain the explicit v2 recipe and every existing selection."""
+    return _add_qwen_complete_stop_profile(config, qwen_model_dir=qwen_model_dir,
+        sense_voice_dir=sense_voice_dir, streaming_model_dir=streaming_model_dir,
+        name="qwen-sensevoice-cpu-v2")
+
+
+def add_qwen_raw_stop_profile(
+    config: dict, *, qwen_model_dir: str, sense_voice_dir: str, streaming_model_dir: str,
+) -> dict:
+    """Add opt-in raw-onset v3 without changing any selected/default value."""
+    return _add_qwen_complete_stop_profile(config, qwen_model_dir=qwen_model_dir,
+        sense_voice_dir=sense_voice_dir, streaming_model_dir=streaming_model_dir,
+        name="qwen-sensevoice-cpu-v3")
 
 
 def apply_no_speaker_enrollment(config: dict) -> dict:

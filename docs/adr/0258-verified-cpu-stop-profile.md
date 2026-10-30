@@ -301,3 +301,31 @@ Private effect reportSHA97cfda08c5e1a8113699b002701c291eaf4b1ab50825e3596e6035b3
 real-frame reportSHAcc7fc0a74efbffb276f717822a0eea25f159aa72d92052b092e78415af961e8e.
 Independent accounting/artifact-integrity review found no discrepancy. All
 historical packets/logs remain; no historical raw artifact tree was pruned.
+
+## Additive boundary-trace and generated continuous probe
+
+The follow-up leaves producer/model/VAD/control policies unchanged. Exact three
+original positive clips receive boolean-only100ms source traces without crop,
+append, flush or EOF completion. VAD state/onset/release, queued segment counts
+(without copying front.samples), decoder-budget/canonical-control availability,
+source/cause and completion/vote counters diagnose why no candidate can exist
+before a trimmed file ends. Labels are not accepted by the probe API.
+
+A separate explicitly GENERATED_CONTINUOUS stimulus owns the unmodified32public
+VITS components and33predeclared1.5s zero-quiet intervals:388255component samples
+plus792000generated quiet samples =1180255samples/73.7659375s. Its immutable
+manifest binds file hashes, normalized float32 PCM hashes, exact numeric spans
+and recipe. Blocks are repacked across joins and paced at source-time100ms with
+interruptible waits, so the asynchronous existing voter receives natural source
+time. No component-boundary barrier or source reset can manufacture a pass.
+Both repeats remain separate; generated quiet is never physical quiet or
+additional evidence on the unmodified original recordings.
+
+The additive diagnostic exposes separate source-prefix, active-processing and
+wall/vote clocks and keeps text private. New module/test40fakes plus actual empty
+installed VAD-config ABI checks pass3.11s; scoped Ruff and whitespace pass. Root
+review found no policy change. The operator independently binds new module/test
+and external-worker bytes pre/post in addition to existing source/inputs; final
+freeze and root grant precede native use. Quiet-only/cross-component or duplicate
+proposal assignments prohibit a generated success claim. No Runtime/output
+effects or physical/live qualification follows from this probe.

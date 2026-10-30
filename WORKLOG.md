@@ -2100,3 +2100,18 @@ native binary inputs unchanged. Compact evidencec404ae... copiedPIIfree to
 docs/evidence/cpu-stop-qualification-2026-10-30.json; independent reviewe48daf...
 matched allaggregates/hashes. Canonicalmain/config/defaults untouched. No logs/
 originals/historicalartifacttrees pruned. Native reports remain private/local.
+
+
+## 2026-10-30 — bounded unchanged-policy source follow-up setup
+
+Valid until: diagnostic/source recipe/inputs change — then treat as history.
+
+Added only tools/verified_stop_continuous_probe.py and its test file;40fakes
+including actual empty installed VAD config ABI pass3.11s/Ruff/whitespace.
+Original3positive traces remain exact/unchanged/no EOF/tail. Separate generated
+continuous public32fixture binds allcomponentbytes/floatPCM/numericspans and
+33owned1.5s generated quiet periods,1180255samples/73.7659375s, real-source
+cadence100ms/no componentresets. No policy/model/threshold/runtime/output change.
+Root staticGO; operator trilogy independently reviewed, with unmatched/duplicate
+proposalassignment explicitlyunqualified. Model run awaits prospectivefreeze
+androotgrant; no original/live/physical proof is manufactured by the fixture.

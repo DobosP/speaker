@@ -1,6 +1,6 @@
 # Status — speaker
 Single source of current truth: this file > newest accepted ADR in docs/adr/ > everything else (AGENTS.md, Docs discipline).
-Last verified: 2026-10-30 (full13377pass/40skip; paired complete-file CPU STOP gates pass; original real-frame source unqualified; continuous probe pending; live stopped).
+Last verified: 2026-10-30 (full13377/40skip; native EOF effects pass but original real-frame source unqualified; continuous-probe40 fakes pass, native follow-up pending; live stopped).
 Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `WORKLOG.md`.
 ## Current state — runtime
 - GitHub Actions are manual-only (ADR-0223). Dormant web HTTP/auth/JWT/static/limits/probes are Go, with explicit bounded Python text IPC;

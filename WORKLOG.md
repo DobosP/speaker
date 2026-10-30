@@ -2074,3 +2074,29 @@ assertions run in verified single-native-thread plain child interpreters. New
 parent unblocked-thread regression preserves coverage. Whole file116passed6.57s;
 repeated real-signal subset10passed4.52s. No production behavior, model, threshold
 or OS-signal handling changed; source/full rerun remains pending.
+
+
+## 2026-10-30 — complete-file native STOP gates pass; real source remains open
+
+Valid until: source/harness/profile/model/input/scorer/native binary changes — then treat as history.
+
+Full4da37b1CI13377passed40skipped9warnings292.98s. Prospective04 SHA11a842c92566e5a85e419655f8df96b413459a172853d37513d15bdde15695ca
+bound every input before effects03. Ten effect cells completed: two repeats
+each Mic6/Owner37/semantic32/stress61 for both profiles plus separate known
+public played-output cells. V2 appliedSTOP1/1,2/2,7/9, false0/5,0/35,0/23,0/61,
+0/32 respectively; legacy0/1,1/2,6/9 and false0/5,0/35,5/23,0/61,11/32.
+Samecase gates pass without lost old positives/new false cases. SourceComplete
+only; Actorcancel/nullcut/semanticapplication allrequired. Ownerordinarynegative
+WER15→17/210 is a real tradeoff, total17/213 unchanged. V2Mic quality0/25 vs4.
+Owned effect peak1.649GiB vs1.729 legacy; allCPU0,2/noGPUaudio/net/core0/RSS4GiB.
+
+Original-frame diagnostic02 had0/1Mic,0/2Owner,0/9semantic agreements; zero false.
+VAD initial quiet observedall; positiveEOFopen1/1,1/2,6/9. No invented quiet/EOF/
+tail. Do not call this a live-source pass. Controlled generated continuous
+probe + exact positive source trace remain required; policy/threshold unchanged.
+
+All native jobs/owners/workers/leases closed/reaped, final source/non-source/
+native binary inputs unchanged. Compact evidencec404ae... copiedPIIfree to
+docs/evidence/cpu-stop-qualification-2026-10-30.json; independent reviewe48daf...
+matched allaggregates/hashes. Canonicalmain/config/defaults untouched. No logs/
+originals/historicalartifacttrees pruned. Native reports remain private/local.

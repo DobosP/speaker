@@ -249,3 +249,55 @@ propagates on any child assertion/signal; private tmp-path, mask, cleanup and
 the isolation. Full PriMock test file116passes6.57s; the10real-signal cases repeat
 green4.52s. Root independently reviewed the test-only fixture change. A fresh
 full gate remains required; no interrupted run is called a full pass.
+
+## Frozen native qualification on4da37b1
+
+The full isolated CI-shaped gate passed **13377tests,40skipped,9inheritedwarnings
+in292.98s** on4da37b1721884aa0da1d81e1d4f5671355d724ec. No microphone, doctor
+or physical playback was used. Prospective packet
+11a842c92566e5a85e419655f8df96b413459a172853d37513d15bdde15695ca
+preceded the native recording run. Ten complete-file cells and four original-
+frame diagnostic cells completed, every child/worker/owner/exact verifier lease
+closed and reaped. All source, profiles/configuration, assets, corpora, scorer
+and installed native binary hashes remained unchanged at final recheck.
+
+Both repeats agree. Applied STOP on Mic6 improves0/1→1/1, Owner37 improves1/2→2/2,
+and direct synthetic semantic32 improves6/9→7/9. False STOP remains0/5 Mic,0/35
+Owner and0/61 synthetic stress; semantic non-STOP false controls fall5/23→0/23.
+Public synthetic played-OUTPUT context false STOP falls11/32→0/32. Private
+ordered masks prove no lost old correct STOP and no newly false STOP in each
+cohort/context and repeat. These are small development sets, not heldout or
+physical acoustic evidence. Own-output ordinary nonsemantic preemption remains
+24/32 for v2 versus21/32 legacy; zero false STOP is not zero generic cancellation.
+
+Selected control/final normalized Mic errors fall4→0/25, Owner total stays17/213,
+and semantic errors fall22→17/76. **Owner ordinary-negative errors regress
+15→17/210**, with one fewer exact ordinary-negative transcript. This tradeoff
+must remain separate from improved STOP recall and the unchanged total.
+
+V2 successful STOP after complete PCM is0.679/0.785s on Mic (one eachrepeat);
+Owner p50/p95 is0.412/0.787 then0.359/0.917s (two each); semantic p50/p95 is
+0.306/0.342 then0.260/0.328s (seven each). These use an actual concurrent
+controller and null logical output; they measure neither human speech-end nor
+real LLM/TTS/DAC latency. Peak sampled effect-process-tree RSS is1.649GiB v2
+versus1.729GiB legacy; whole cohort times are approximately unchanged. These
+peaks exclude real LLM/TTS/output hardware. All model processes stayed onCPU0,2
+under the4GiB sampled limit with zero affinity/unknown-root monitor failures.
+
+**Every v2 applied STOP used FILE_REPLAY/SOURCE_COMPLETE.** The real original-
+frame helper diagnostic produced0/1 Mic,0/2 Owner and0/9 semantic agreements,
+with zero false agreements. Initial VAD-classified quiet existed in every clip,
+but many positive bursts were still open at real EOF; there was no added quiet,
+flush or EOF commitment. This does NOT qualify the always-listening source.
+The frozen Silero detector includes0.5s silence hangover and0.25s onset minimum;
+our quiet3 follows its release. More source tracing and a separately declared
+generated continuous stimulus are needed to distinguish trimmed-file limits
+from producer defects. No model/threshold change or live promotion is justified
+by complete-file results alone. Defaults and canonical profile map stay unchanged.
+
+Compact aggregate evidence is docs/evidence/cpu-stop-qualification-2026-10-30.json
+(SHAc404ae358c54a8f9752740eeb3a3aa84479a7736045f8ef5353225b02e479ebd).
+Private effect reportSHA97cfda08c5e1a8113699b002701c291eaf4b1ab50825e3596e6035b3722d8035;
+real-frame reportSHAcc7fc0a74efbffb276f717822a0eea25f159aa72d92052b092e78415af961e8e.
+Independent accounting/artifact-integrity review found no discrepancy. All
+historical packets/logs remain; no historical raw artifact tree was pruned.

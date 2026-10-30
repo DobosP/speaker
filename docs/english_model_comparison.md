@@ -428,3 +428,27 @@ app RSS: library sharing, mmap, KV, DSP and concurrent arenas need a whole-sessi
 No raw recording, hypothesis, private label or individual clip identity is committed or uploaded
 by these benchmark workers. No actual hardware listening/playback, phone thermal test, repaired
 bare-speaker A/B or fully offline physical-device acceptance ran in this environment.
+
+## CPU STOP qualification,2026-10-30
+
+[ADR0258](adr/0258-verified-cpu-stop-profile.md) records the optional complete-
+source CPU recipe and the [aggregate evidence](evidence/cpu-stop-qualification-2026-10-30.json).
+On the two old recording cohorts, complete-file applied STOP improves0→1/1 Mic6
+and1→2/2 Owner37, with zero false STOP on their5/35 other clips in both repeats.
+Synthetic semantic recall improves6→7/9 and false STOP falls5→0/23; synthetic
+stress stays0/61 and known public played-output STOP falls11→0/32. No old
+correct STOP is lost and no new false STOP is introduced in those fixed sets.
+
+Owner ordinary-negative ASR worsens15→17/210 errors despite unchanged total
+17/213; Mic control/final errors improve4→0/25. Ordinary played-output task
+preemption remains24/32, so false STOP and generic cancellation are separate.
+V2 recorded-control compute-to-effect is0.68–0.79s Mic, and Owner p95 reaches
+0.79/0.92s; these are complete-PCM/null-output clocks. Effect-worker peaks are
+1.58–1.65GiB v2, with no real LLM/TTS/DAC in the resource scope.
+
+All applied v2 STOPs used explicit complete-file completion. Original-frame
+source agreements remain0/1,0/2,0/9, frequently with VAD bursts open at file end.
+Continuous listening/live boundaries therefore remain unqualified; more source
+tracing is pending. The two real/synthetic cohorts and both repeats are retained
+separately. No microphone/live/phone validation or canonical/default activation
+followed from this qualification.

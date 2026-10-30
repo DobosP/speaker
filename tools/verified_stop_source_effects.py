@@ -44,13 +44,14 @@ class SourceEffectError(RuntimeError):
 
 
 def _owned_pcm(value):
+    # Match production: finite DSP overshoot is valid and remains bit-exact.
+    # This fixture never clips, rescales, resamples or expands the source.
     if (
         type(value) is not np.ndarray
         or value.dtype != np.dtype("float32")
         or value.ndim != 1
         or not 0 < value.size <= MAX_SOURCE_SAMPLES
         or not np.isfinite(value).all()
-        or np.max(np.abs(value)) > 1
     ):
         raise SourceEffectError("source_effect_PCM")
     return np.frombuffer(value.tobytes(order="C"), dtype="float32")

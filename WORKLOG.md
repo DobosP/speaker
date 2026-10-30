@@ -2228,3 +2228,13 @@ Input/profile76pass2.29s andsource-audit13pass5.93s/195deselected. Fullcapture
 audit42 andAMI68 retainnewlazyrawpolicycode; eager35/61 unchanged. Rootscoped
 Ruff/docs/whitespace clean. FullCI andnewsourceNativebench pending; default,
 canonicalprofile selection, mic/doctor/phone/live untouched.
+
+Fullbfadeb9gate GREEN13671passed41skipped9warnings289.47s (wall292.72),
+readonlynamespace/minimalCPUenv/noGPUaudio-net/privateTmp. Loge47c6d8f...;
+receiptfull-ci-bfadeb9-receipt.json. Metadata-only stresspreflight thenfound
+1/61 finiteNPYmaxabs1.4631472826; no packet/NN/quality results ran. Production
+rawinferencer alreadyacceptsfiniteDSPovershoot, so corrected ONLYharness
+unitrange check; no clipping/rescale/subset or controlguard change. Focused
+source/output33pass21.79s incl9new contractcases. Newfullgate/freeze required;
+stress willuseall61components in explicitlygenerated166.4s sequence, notcold
+no-boundary independentclips falselysubstituted forwarmfalse-trigger evidence.

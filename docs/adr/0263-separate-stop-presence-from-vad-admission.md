@@ -168,3 +168,20 @@ Full logic and native source/effect qualification remain pending at this
 checkpoint. No original waveform is modified or completed at EOF. Separately
 declared generated Mic6/Owner37 sequences preserve full component PCM with
 fixed pauses; their provenance does not establish original or physical quiet.
+
+## Pre-native contract correction
+
+The full CI-shaped logic gate onbfadeb9 passed13,671 tests,41 skipped and9
+inherited warnings in289.47s. It used read-only code, private temporary logs,
+a minimal CPU environment and no network/GPU/audio devices. Log SHA:
+e47c6d8f6b2b784240a61801843e87d57fc72771d359dcbd513eb58893fc8d1d.
+
+Metadata preflight then found one of61 existing synthetic stress clips has
+finite float32 magnitude1.4631472826. The production inferencer already accepts
+finite DSP overshoot unchanged; the source-effect fixture had unnecessarily
+copied the narrower research-observer unit-range check. Only that harness check
+is removed. No decoder, confidence, identity, boundary or controller guard is
+changed, and no sample is clipped, rescaled, replaced or excluded. The focused
+source/output contract gate passed33 tests, including9 new bit-exact overshoot
+and nonfinite/type/rank/size refusal cases. No native results had been observed.
+The source gets a new freeze and full-gate receipt before model execution.

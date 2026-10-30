@@ -1,6 +1,6 @@
 # Status — speaker
 Single source of current truth: this file > newest accepted ADR in docs/adr/ > everything else (AGENTS.md, Docs discipline).
-Last verified: 2026-10-30 (prior full13377/40skip; v3 core314, independent150, harness91, input/profile76, audit13 fakes; B11 parity green/beams6/9; v3 native pending; live stopped).
+Last verified: 2026-10-30 (bfadeb9 full13671/41skip; harness finite-PCM correction33 fakes; v3 core314/independent150; B11 parity green/beams6/9; new freeze/native pending; live stopped).
 Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `WORKLOG.md`.
 ## Current state — runtime
 - GitHub Actions are manual-only (ADR-0223). Dormant web HTTP/auth/JWT/static/limits/probes are Go, with explicit bounded Python text IPC;

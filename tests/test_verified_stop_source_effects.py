@@ -4,6 +4,7 @@ from types import SimpleNamespace as NS
 import ast
 from pathlib import Path
 import numpy as np
+import pytest
 
 from core.engines.sherpa import SherpaConfig, SherpaOnnxEngine
 from core.engines._endpoint_lease import EndpointTryResult, EndpointTryStatus
@@ -808,3 +809,34 @@ def test_actual_source_currentness_rejects_generation_and_new_input_races():
             release.set()
             thread.join(4)
             s.close()
+
+
+def test_finite_DSP_overshoot_is_owned_bit_exact_without_clipping():
+    from tools.verified_stop_source_effects import _owned_pcm
+
+    pcm = np.array([0.0, 1.4631473, -1.4631473, 0.1], dtype="float32")
+    owned = _owned_pcm(pcm)
+    assert owned.tobytes() == pcm.tobytes()
+    assert np.max(np.abs(owned)) > 1 and not owned.flags.writeable
+
+
+
+
+@pytest.mark.parametrize(
+    "pcm",
+    [
+        np.array([np.nan], dtype="float32"),
+        np.array([np.inf], dtype="float32"),
+        np.array([-np.inf], dtype="float32"),
+        np.zeros(1, dtype="float64"),
+        np.zeros(1, dtype="int16"),
+        np.zeros((1, 1), dtype="float32"),
+        np.zeros(0, dtype="float32"),
+        np.zeros(180 * 16000 + 1, dtype="float32"),
+    ],
+)
+def test_source_input_still_refuses_nonfinite_wrong_dtype_shape_or_size(pcm):
+    from tools.verified_stop_source_effects import _owned_pcm, SourceEffectError
+
+    with pytest.raises(SourceEffectError, match="source_effect_PCM"):
+        _owned_pcm(pcm)

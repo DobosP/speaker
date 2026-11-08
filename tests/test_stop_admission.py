@@ -42,3 +42,34 @@ def test_tts_alias_check_does_not_substring_match_benign_words():
 @pytest.mark.parametrize("context",["Stop",b"Stop",{"text":"Stop"},None])
 def test_malformed_tts_context_cannot_erase_alias_ambiguity(context):
     assert stop_alias_ambiguity(context)
+
+
+@pytest.mark.parametrize("phrase", sorted(_STOP_PHRASES))
+def test_tts_alias_index_covers_every_controller_phrase(phrase):
+    assert stop_alias_ambiguity((f"Try saying {phrase.upper()} if you need to.",))
+
+
+@pytest.mark.parametrize(
+    ("context", "expected"),
+    [
+        (("never", "mind"), False),
+        (("never later mind",), False),
+        (("never + mind",), False),
+        (("never' mind",), False),
+        (("never, mind",), True),
+        (("ｎｅｖｅｒ　ＭＩＮＤ",), True),
+        (("ordinary",) * 64, False),
+        (("ordinary",) * 65, True),
+        (("x" * 8192,), False),
+    ],
+)
+def test_tts_alias_index_preserves_token_and_context_boundaries(context, expected):
+    assert stop_alias_ambiguity(context) is expected
+
+
+def test_tts_alias_index_still_fails_closed_if_context_iteration_raises():
+    def broken_context():
+        yield "ordinary"
+        raise RuntimeError("malformed context")
+
+    assert stop_alias_ambiguity(broken_context())

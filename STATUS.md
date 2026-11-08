@@ -1,6 +1,6 @@
 # Status — speaker
 Single source of current truth: this file > newest accepted ADR in docs/adr/ > everything else (AGENTS.md, Docs discipline).
-Last verified: 2026-11-08 (50681b1 full gate 13,722 passed, 41 skipped. CPU STOP qualification failed. Live testing stays gated).
+Last verified: 2026-11-08 (CPU STOP alias index verified. Compact models miss the microphone command and the larger pair lacks timing margin. Live testing stays gated).
 Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `WORKLOG.md`.
 ## Current state — runtime
 - GitHub Actions are manual-only (ADR-0223). Dormant web HTTP/auth/JWT/static/limits/probes are Go, with explicit bounded Python text IPC;
@@ -80,7 +80,7 @@ Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `
   history and diagnostic schema v2 binds four private PCM16 tracks plus the f32le final-input spool
   (ADR-0028/0029/0038/0100/0108/0124/0126/0138).
 ## Live evidence and limits
-- ADR-0258–0264: CPUv2 complete-file STOP 1/1 Mic6, 2/2 Owner37, 7/9 public with zero false. Owner ordinary errors rose from 15 to 17/210. Paced v3 has stable readiness and public 6/9 twice with one baseline loss. Old microphone/owner sequences give 0/1 and 1/2 with zero false on 40 negatives. Exact-span offline pairs recover all three but exceed causal timing windows. Qualification remains red.
+- ADR-0258–0265: CPUv2 complete-file STOP 1/1 Mic6, 2/2 Owner37, 7/9 public with zero false. Owner ordinary errors rose from 15 to 17/210. Paced v3 applies 0/1 microphone and 1/2 owner STOPs with zero false on 40 negatives. Compact CTC + SenseVoice agrees on both owner commands in 268–457 ms of warm decode. The microphone miss and larger-pair timing keep qualification red. The indexed playback alias check preserves the existing grammar.
 - Exact physical STOP is red: `192151`/`193713` failed with enrollment on and off and route settling is unproven (ADR-0072). The 2026-07-16
   vault run recognized `vault` 0/6 and kept only post-GTCRN mic audio, so the failure seam is unknown (ADR-0077).
 - Private replay WER 0.00 is non-disjoint, the BPE candidate is not promotable and the public-v3 Small control stays rejected (ADR-0087);

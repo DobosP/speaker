@@ -193,3 +193,52 @@ were reaped. The three result digests bind the retained summaries.
   `e21700056992c7a0f73dc61325eea1456f4e43f1927fed484acc47be55522787`.
 - `granite-exact-owned-stop-screen-01/main-summary.json` SHA-256
   `94e0a079653def506a2c9eab24661d472f000749059a717999c5fae6a11b1996`.
+
+## Compact models and direct paired CPU measurements
+
+The next screen used the same 43 eligible recording spans in each repeat and
+a clean `f2d3e52ca5dd46b35c5a3678679ba2fd8f6fd939` source with code identical
+to `50681b1`. Each model received the full span unchanged. The two
+Parakeet 110M exports use separate decoder heads of one NVIDIA checkpoint
+and were screened separately against independent SenseVoice. The publisher
+release SHA-256 values and per-file pins are retained in the private plans.
+[Parakeet weights](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m) ·
+[Sherpa-ONNX CTC export](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/offline-ctc/nemo/english.html)
+
+| Raw pair | Mic STOP | Owner STOP | False matches on recording negatives |
+| --- | ---: | ---: | ---: |
+| Parakeet 110M CTC + SenseVoice | 0/1 | 2/2 | 0/40 |
+| Parakeet 110M TDT + SenseVoice | 0/1 | 1/2 | 0/40 |
+| Moonshine Base + SenseVoice | 0/1 | 1/2 | 0/40 |
+| SenseVoice + Parakeet TDT v3 | 1/1 | 2/2 | 0/40 |
+
+Both repeats gave identical recognition masks. CTC recovered one missed
+owner-set command while preserving the existing success. It also yielded
+zero raw false matches on 37 eligible stress spans per repeat. TDT 110M
+and Moonshine Base recovered the same miss and lost the incumbent success.
+The original microphone miss persists in all three compact models.
+
+The CTC-first worker held both models warm and called SenseVoice only for
+the four canonical first votes across 86 rows. Combined successful decode
+time was 268–457 ms. Peak sampled worker-tree RSS was 757,035,008 bytes.
+The SenseVoice-first worker called Parakeet v3 on six rows and recovered
+every positive. Its compute took 1.062/1.106 s on the microphone command,
+0.872/0.836 s on the recovered owner-set command, and 1.319/1.073 s on the
+existing owner-set success. The corresponding next-input sample-coordinate
+gaps were 1.10, 1.40 and 0.70 s. Peak sampled worker-tree RSS was
+1,535,897,600 bytes. The larger pair still lacks timing margin.
+
+These co-resident measurements time decode and lexical agreement.
+Paced Runtime effects still require a separate qualifying run. Each CPU-only
+worker closed and was reaped. Keep the model selections in research and
+retain the existing complete-source, two-vote and final effect checks.
+
+The ignored packets under `logs/runs/stop-cpu-20261029/verified-policy`
+retain the plans, CPU-only workers, numeric evidence and asset pins.
+
+- `parakeet-110m-ctc-sense-warm-pair-01/summary.json` SHA-256
+  `9ade6b0a4a2f2c00d2e9114237c2e37e82a294a5db810fb0118f075d0bb991ed`.
+- `sense-parakeet-v3-warm-pair-01/summary.json` SHA-256
+  `6734dfaafff2b65a76a6aa28479d5bd4cdb5be1ae1bdfd0d60b10a8cef5c1645`.
+- `moonshine-base-exact-stop-screen-01/main-summary.json` SHA-256
+  `7948bec45a8c77b7e94c7173e2bedb3b13a6249970a85ed38f0198d2d895bee8`.

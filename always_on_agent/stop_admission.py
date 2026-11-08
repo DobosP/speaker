@@ -32,6 +32,17 @@ def _preserved_tokens(text: str) -> tuple[str, ...]:
     return tuple(words)
 
 
+def _index_stop_aliases() -> dict[str, list[tuple[str, ...]]]:
+    by_first_token: dict[str, list[tuple[str, ...]]] = {}
+    for phrase in _STOP_PHRASES:
+        tokens = _preserved_tokens(phrase)
+        by_first_token.setdefault(tokens[0], []).append(tokens)
+    return by_first_token
+
+
+_STOP_ALIASES_BY_FIRST = _index_stop_aliases()
+
+
 def canonical_stop(text: object) -> bool:
     """Only the original complete semantic STOP, without erased words/symbols.
 
@@ -63,7 +74,6 @@ def stop_alias_ambiguity(spoken: Iterable[str]) -> bool:
     """
     if isinstance(spoken, (str, bytes, Mapping)):
         return True
-    aliases = tuple(_preserved_tokens(text) for text in _STOP_PHRASES)
     try:
         count = 0
         for text in spoken:
@@ -71,9 +81,10 @@ def stop_alias_ambiguity(spoken: Iterable[str]) -> bool:
             if count > 64 or type(text) is not str or len(text) > 8192:
                 return True
             words = _preserved_tokens(text)
-            if any(any(words[i:i+len(alias)] == alias for i in range(len(words)-len(alias)+1))
-                   for alias in aliases):
-                return True
+            for i, word in enumerate(words):
+                for alias in _STOP_ALIASES_BY_FIRST.get(word, ()):
+                    if words[i:i + len(alias)] == alias:
+                        return True
         return False
     except Exception:
         return True

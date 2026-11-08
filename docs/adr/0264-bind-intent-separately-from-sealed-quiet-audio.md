@@ -1,7 +1,7 @@
 # ADR-0264: Bind intent separately from sealed quiet audio
 
 Date: 2026-10-30
-Status: experimental implementation; native qualification pending
+Status: experimental implementation with failed native qualification
 
 ## Context
 
@@ -97,4 +97,99 @@ unavailable; source and intent/playback anchors are labelled separately.
 The thin next-run operator keeps all seven prior stimuli/config/resource/stage
 declarations; only the new source binding and bounded journal sidecars change.
 
-Full logic and matched native qualification remain pending at this checkpoint.
+## Recorded CPU qualification
+
+The matched runtime02 replays ran on `50681b17840dfe96a0aee13792484f26ba41e9a0`
+on two CPU cores in isolated workers. Capture supplied real fixture PCM in
+100 ms blocks. Each counted STOP required the verified Runtime event, exact
+seed cancellation and exact tracked fragment cut. Output used a null sink and
+scripted, unverified speaker authority.
+
+| Cohort | Verified STOPs per repeat | False STOPs per repeat |
+| --- | ---: | ---: |
+| Public speech, CPU v2 | 6/9 | 0/23 |
+| Public speech, raw v3 | 6/9 | 0/23 |
+| Old microphone clips, raw v3 | 0/1 | 0/5 |
+| Old owner-set clips, raw v3 | 1/2 | 0/35 |
+| Untouched positive clips, raw v3 | 0/3 | — |
+| Stress, raw v3 | — | 0/61 |
+| Assistant-playback context, raw v3 | — | 0/32 |
+
+All v3 sequence cases were ready at component start in both repeats. The v2
+first public repeat was ready at 31/32, including every negative. The v3
+candidate gained one short command, lost a different baseline success and
+missed three public positives in both repeats. Those three and the two
+missed positives in the recording sequences all had complete eligible PCM.
+The first raw Giga rendering failed canonical STOP, so none reached the
+independent verifier. The untouched originals each ended with an open raw
+unit. The owner and microphone sequences retain every original component
+and add separately declared 1.5 s pauses. Owner-set speech provenance is
+unverified.
+
+The successful owner-set command was applied 428/362 ms after owned closure
+and 1,324/1,258 ms after the last positive raw VAD window. It took 1,318/1,252 ms
+from recording component end. The public v3 successes took 287–454 ms from
+owned closure and 1,127–1,342 ms from the last positive window across the two
+repeats. Peak v3 worker-tree RSS across these cells was 787,349,504 bytes.
+These clocks describe paced replay with a null sink.
+
+The CI-style logic gate on the same source passed 13,722 tests with 41 skips
+and nine inherited warnings in 361.07 s, excluding two LiveKit test files.
+Its log SHA-256 is `bc13527123e4ad4f89e492a4584174abb88f730ce9dab51732af0aed01d47da5`.
+The private packet `logs/runs/stop-cpu-20261029/verified-policy/source-runtime-02`
+retains the frozen inputs, numeric reports and independent audits. Its
+remaining-cohort summary SHA-256 is
+`f993469f4baaddf3c0d8f1a08e3bbb5122ce8220a57ffe44956cf7df92dfb78d`.
+All owners and model leases closed and all workers were reaped. Qualification
+failed on positive recognition and baseline preservation. The experimental
+profile and physical test remain gated.
+
+## Exact full-span model screen
+
+On 2026-11-08, CPU-only workers repeated all 43 eligible spans from the
+microphone and owner-set replays. Each input was reconstructed from the
+retained recordings, checked against the actual collector and decoder PCM
+hashes and supplied whole to each model. Expected labels were joined after
+decoding and cleanup. The original files contributed no eligible closed spans.
+The historical generated public and own-TTS audio tree had already been
+pruned. Its manifests and numeric results retain the earlier verdict.
+
+| Raw model agreement | Mic STOP | Owner STOP | Raw false matches, Mic + Owner | Positive summed wall compute |
+| --- | ---: | ---: | ---: | ---: |
+| SenseVoice + Parakeet TDT v3 | 1/1 | 2/2 | 0/40 | 0.803–2.037 s |
+| SenseVoice + Qwen3-ASR 0.6B Q8 | 1/1 | 2/2 | 0/40 | 1.984–7.291 s |
+| SenseVoice + Granite TurboCTC Q8 | 1/1 | 2/2 | 0/40 | 1.402–3.771 s |
+| SenseVoice + June26 Zipformer INT8 | 0/1 | 1/2 | 0/40 | incremental decode |
+
+Both repeats gave identical classification masks per model. SenseVoice and
+Parakeet also each had zero raw false matches on 37 eligible stress spans in
+each repeat. The streaming June26 model recovered the missed owner-set
+command and lost the existing successful command. Its isolated worker peaked
+at 380 MB, compared with 555 MB for SenseVoice, 706 MB for Granite, 1,212 MB
+for Qwen and 1,228 MB for Parakeet. These are separate worker-tree peaks.
+
+The recorded sample-coordinate gaps between complete STOP closure and the
+next potential input were 1.10 s, 1.40 s and 0.70 s across the three positive
+cases. The offline timings are sums from separate model calls under heavy
+host load. Even the observed process CPU work divided by two ideal cores
+exceeded the microphone and shortest owner-set gaps for the offline pairs.
+Later capture can invalidate the original cause before two votes return.
+These are timing comparisons against source coordinates. Paced Runtime
+effects were measured for the existing v3 route above.
+
+Retain the existing source, identity, playback and causal checks. The
+smaller streaming model failed recognition and baseline preservation.
+The offline pairs cleared the lexical screen and lacked timing margin.
+Keep all alternatives in research and require matched paced qualification
+before selecting a replacement.
+
+The private CPU packets under `logs/runs/stop-cpu-20261029/verified-policy`
+retain the workers and numeric evidence. All seven workers closed and
+were reaped. The three result digests bind the retained summaries.
+
+- `exact-owned-stop-screen-01/compact-verified-summary.json` SHA-256
+  `dd78d32f15e5ce6d3ae034485576103241d061a7963afd23cf4c41a5be2ec860`.
+- `june26-exact-stop-screen-01/cell/result.json` SHA-256
+  `e21700056992c7a0f73dc61325eea1456f4e43f1927fed484acc47be55522787`.
+- `granite-exact-owned-stop-screen-01/main-summary.json` SHA-256
+  `94e0a079653def506a2c9eab24661d472f000749059a717999c5fae6a11b1996`.

@@ -20,20 +20,19 @@
 - Role: standalone personal R&D — local-first voice assistant (off the company books). Canonical role/status/next: vault note `dobo-brain/paul-brain/projects/speaker.md`
   (fleet view: vault `projects/index.md` + `NOW.md`; agent-ops ADR-0032). Upstream: none · Downstream: none.
 - Fleet map + parallel-agent protocol: `~/work/AGENTS.md` (agent-ops ADR-0025/0026). Global session, git,
-  scratch and secrets rules: `~/.claude/CLAUDE.md` (agent-ops ADR-0027/0028/0037/0063/0074/0077) — cited here, not restated.
+  scratch and secrets rules: `~/.claude/CLAUDE.md` (agent-ops ADR-0027/0028/0037/0063/0160) — cited here, not restated.
 - Delegation: roles and rungs per the `agent-routing` skill (the ladder in `fleet-tiers.sh`); Codex is opt-in (agent-ops ADR-0065).
 
 ## Parallel work (mandatory)
 - This shared checkout stays on `main`, clean — clean includes untracked (agent-ops ADR-0063): `git status --porcelain`
-  is empty when you finish; a stray file blocks the next task-worktree/Ctrl-N session here. A stray file you
-  did not write gets reported, not deleted.
+  should be empty when you finish. Report stray files and leave other owners’ work untouched.
 - One task = one branch (`<type>/<slug>`) = one worktree `~/work/_worktrees/speaker/<slug>`, never under `/tmp`:
   `python3 ~/work/agent-ops/scripts/create_task_worktree.py --repo ~/work/speaker --branch <type>/<slug> --task "..." --write`
   Scratch and one-off scripts: `~/work/_temp/<slug>/`, run against this repo by path (agent-ops ADR-0028).
-- Workers never push. The orchestrating session lands green work on `main` (agent-ops ADR-0014) and finishes the landing
-  in the same session (agent-ops ADR-0037): delete the verified-merged branch (local + origin), its worktree, `_temp/<slug>/`.
-  Unmerged work is deleted only per item, human-confirmed. A branch reaches origin only on land or by
-  `ops publish speaker <branch>` — `ops sync` never creates a remote ref (agent-ops ADR-0077).
+- Workers never push. One writer per worktree. Only an eligible lead may integrate verified work, one writer per target.
+  Confirm the actual base, candidate, gates, independent review where required and grant for each action (agent-ops ADR-0160).
+  Local landing, publishing and deploying are distinct. A handoff transfers context only. Protect active and unmerged work.
+  Verify publication and unchanged, merged tips before authorized cleanup. Keep unrelated work and local-only results.
 
 ## Read first
 1. `STATUS.md` — current truth.
@@ -73,7 +72,7 @@ Use `~/work/speaker/.venv/bin/python` so the command works from any worktree.
   `STATUS.md` (facts + `Last verified: YYYY-MM-DD`); a decision made or reverted gets `docs/adr/NNNN-<slug>.md`
   (next free number in `docs/adr/`, template `docs/adr/0000-template.md`; flip the superseded ADR's `Status:`).
 - ADRs are append-only. No decision language ("we use X", "default is") in READMEs/guides — link the ADR.
-- Continuation lives in the tab handoff and the vault task note (agent-ops ADR-0078), never a new dated handoff. Dated
+- Resume from the branch, commits and current status. Use scoped Agent Ops updates for changes (agent-ops ADR-0160). Dated
   records open with `Valid until: <event> — then treat as history.`
 - Budgets: this file ≤ 80 lines, `CLAUDE.md` ≤ 12 non-blank, `STATUS.md` ≤ 120, `docs/agent-map.md` ≤ 60,
   `docs/agent-testing.md` ≤ 80. History overflows to `WORKLOG.md`. Convention: `agent-ops/docs/29-doc-governance.md`.

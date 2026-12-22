@@ -9,7 +9,7 @@ recording (``logs/runs/run-*.wav`` -- the post-AEC 16 kHz capture the engine fed
 to ASR) and prints a timeline you can line up against the run log's events
 (asr partials/finals, barge-in, assistant speech).
 
-    python -m tools.transcribe_run logs/runs/run-20260602-235431.wav
+    python -m tools.transcribe_run logs/runs/run-<id>.wav
     python -m tools.transcribe_run logs/runs/*.wav --model small.en --json
 
 Note: this is the SAME audio the engine saw (post-AEC), so an artifact here is an

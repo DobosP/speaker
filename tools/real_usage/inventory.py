@@ -1,4 +1,4 @@
-"""Run-history inventory: scan the committed ``logs/runs/`` bundles and render a
+"""Run-history inventory: scan the local ``logs/runs/`` bundles and render a
 single OVERVIEW of every run -- duration, turns, LLM requests, errors, stuck
 hints, and (where a WAV was recorded) the captured audio level, with empty /
 digitally-silent captures flagged as prune candidates.

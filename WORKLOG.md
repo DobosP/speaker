@@ -2,6 +2,13 @@
 
 Append-only dated history, newest first (agent-ops doc governance §2). `STATUS.md` is current truth; entries here are records and are never edited after landing.
 
+## 2026-12-22 — raw recordings and run logs removed from the public tree
+
+- Owner decision (ADR-0266): untracked everything under `recordings/` and `logs/` plus one notebook
+  checkpoint. History was not rewritten; older commits still contain the files.
+- `.gitignore` now ignores both directories without exceptions;
+  `tests/test_no_private_media_tracked.py` guards the git index.
+
 ## 2026-10-09 — explicit console and desktop-first implementation scope
 
 Valid until: later session assembly or owner scope supersedes this receipt — then treat as history.

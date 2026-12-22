@@ -14,7 +14,7 @@
 | Host + thin client | `remote/`, `web/` | Optional LiveKit/WebRTC path. |
 | Tooling | `tools/` | `run_tests.py`, `doctor.py`, `live_launcher.py` (behind `./live.sh`), `setup_models.py`, evaluation tooling. |
 | Tests | `tests/` | Headless; no audio hardware, models, or Ollama. |
-| Artifacts | `logs/` | Generated; never commit. |
+| Artifacts | `logs/`, `recordings/` | Generated, private; never commit (ADR-0266). |
 | Truth | `STATUS.md`, `docs/adr/` | Current state; decisions (append-only). |
 
 ## Common task routes

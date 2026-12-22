@@ -41,38 +41,12 @@ transcripts/
 *.mp3
 *.mp4
 
-# PURGED (2026-07-28, ADR-0083, owner-authorized): the replay whitelist that used
-# to live here (!logs/runs/*.wav) is gone WITH its history -- git-filter-repo
-# removed every audio file from all refs and the rewrite was force-pushed to
-# origin and nas. Raw personal voice never enters git again: no negations, no
-# exceptions. Replay fixtures must be PII-free, converted to .npy under
-# tests/fixture_audio/, and reviewed before `git add -f`. Local session WAVs
-# stay on disk (ignored below) and in the owner's offline archive.
-logs/runs/**
-
-# Per-run pytest log bundles are transient (timestamped trace + summary for the
-# machine they ran on); curated logs/runs/ bundles are committed, these are not.
-logs/tests/
-
-# Live-validation run artifacts (tools/live_session): large per-run wavs +
-# machine-specific timelines. The analysis lives in docs/, not the raw bundles.
-logs/live/
-
-# Real-usage harness per-run reports (tools/real_usage): transient PASS/FAIL
-# bundles for one on-machine run. The curated overview is logs/runs/OVERVIEW.md.
-logs/real_usage/
-
-# Versioned conversation-gate reports contain fixed synthetic model/tool text
-# and machine-specific timing/provenance metadata; keep each run local.
-logs/conversation-eval/
-
-# Autonomous test harness (tools/autotest): transient per-run verdicts +
-# synthesized inject clips + engine stdout. The voice tier ALSO drops a curated
-# run bundle under logs/runs/ (committed via the whitelist above); these are not.
-logs/autotest/
-
-# Owner's recorded test clips (tools.autotest record). Raw personal voice -- per
-# architecture §9.7 it stays on the device and is NOT committed.
+# Run logs and owner recordings hold speech, transcripts, voice data and machine
+# details (architecture §9.7). Nothing under either directory is committed: no
+# negations, no `git add -f` (ADR-0083, ADR-0266; guarded by
+# tests/test_no_private_media_tracked.py). Replay fixtures must be PII-free,
+# converted to .npy under tests/fixture_audio/, and reviewed before commit.
+/logs/
 /recordings/
 
 # Jupyter
@@ -118,10 +92,6 @@ test-reports/
 # now lives as a sibling repo -- guard so neither can ever be staged again.
 UsersPaul
 social_media_activities_app/
-
-# Session-bootstrap briefings (tools/session_bootstrap.py) are machine-local and
-# regenerated each session from the committed run-logs/handoff docs.
-logs/session_*_bootstrap.md
 
 # Downloaded model weights -- large binaries, NEVER commit. Fetch on each
 # machine with `python -m tools.setup_models` (sherpa) or the phone GGUFs.

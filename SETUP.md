@@ -308,7 +308,7 @@ Once setup is complete:
 
    `./live.sh` writes each capture to a new ignored directory under `logs/live/`
    and never prunes it. Direct core keeps the newest 20 untracked `logs/runs/`
-   bundles; tracked historical fixtures are protected. On the Linux OS-EC path,
+   bundles; `logs/` and `recordings/` are never committed (ADR-0266). On the Linux OS-EC path,
    standalone `python -m tools.doctor` also assumes the transient audio route is
    already prepared; `./live.sh` creates it and requires full `READY` before
    opening the microphone.

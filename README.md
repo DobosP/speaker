@@ -203,7 +203,7 @@ Every non-history document is one hop from this table. Decisions live in
 | [`docs/agent-testing.md`](docs/agent-testing.md) | Gate commands with expected output, before-commit checklist, known flaky. |
 | [`docs/testing.md`](docs/testing.md) | Test tiers, markers, staged runner, CI, per-feature gate matrix. |
 | [`docs/dev_guide.md`](docs/dev_guide.md) | Day-to-day development loop, layout, environment notes. |
-| [`docs/debugging.md`](docs/debugging.md) | Run logs, bundles, PII scrubbing before `git add`. |
+| [`docs/debugging.md`](docs/debugging.md) | Run logs, bundles and their privacy rules; never committed. |
 | [`docs/deployment_profiles.md`](docs/deployment_profiles.md) | Device profiles and what transport each selects. |
 | [`docs/docker_quickstart.md`](docs/docker_quickstart.md) | Container path for the cloud middle layer. |
 | [`docs/audio_pipeline.md`](docs/audio_pipeline.md) | Current capture/playback guide (AEC, DSP, TTS output). |

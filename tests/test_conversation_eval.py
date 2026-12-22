@@ -304,7 +304,7 @@ def test_conversation_reports_are_ignored():
     root = Path(__file__).resolve().parents[1]
     ignored = (root / ".gitignore").read_text(encoding="utf-8").splitlines()
 
-    assert "logs/conversation-eval/" in ignored
+    assert "/logs/" in ignored  # covers logs/conversation-eval/
 
 
 def test_config_contract_hash_includes_recent_context_memory_knobs():

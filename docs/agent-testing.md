@@ -31,7 +31,7 @@ Last verified: 2026-10-05 (owner Linux live authorization; historical gate count
 3. Document live A/B validation still required when hardware behavior is affected.
 4. Do not commit generated `logs/**` artifacts.
 5. Update `STATUS.md` (facts plus `Last verified`) in the same commit (`AGENTS.md`, Docs discipline).
-6. Scrub run bundles for PII before `git add` (`docs/debugging.md`).
+6. Never `git add` run bundles or recordings; they stay local (ADR-0266, `docs/debugging.md`).
 7. Keep it to one audio behavior change per branch.
 8. Record the commands you ran and the results you observed — never a count you did not observe.
 

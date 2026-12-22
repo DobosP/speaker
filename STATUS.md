@@ -3,7 +3,7 @@ Single source of current truth: this file > newest accepted ADR in docs/adr/ > e
 Last verified: 2026-10-29 (12897 passed/40 skipped combined full gate; paired CPU Qwen selection improves Owner37; STOP remains red; defaults unchanged; live stopped).
 Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `WORKLOG.md`.
 ## Current state — runtime
-- Entry guidance only. Last verified: 2026-12-19. `git diff --check` and Agent Ops `check_docs.py .` passed. No change to audio, models, hardware or runtime.
+- Entry guidance only. Last verified: 2026-12-19. `git diff --check` and Agent Ops `check_docs.py .` passed. No change to audio, models, hardware or runtime. 2026-12-22: recordings and run logs left the current tree; history keeps them (ADR-0266).
 - GitHub Actions are manual-only (ADR-0223). Dormant web HTTP/auth/JWT/static/limits/probes are Go, with explicit bounded Python text IPC; Python audio/inference/actions remain; Go-only image has no Python/models. Tokens default-deny; pre-body refusals close promptly and HTTP/IPC reject unpaired Unicode escapes (ADR-0224).
 - `python -m core --session` is the one public core entry: `VoiceSession` owns one injected `VoiceRuntime`, `build_runtime` is the sole
   tool/authority plane, and repeat-previous and continuation/resume lineage are fenced (ADR-0123/0154). Audio is device-only by default;

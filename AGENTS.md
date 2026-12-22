@@ -56,8 +56,8 @@ Use `~/work/speaker/.venv/bin/python` so the command works from any worktree.
 
 ## Safety
 - Never read or print secret values; names live in `CREDENTIALS.md` (registry agent-ops ADR-0027).
-- Do not delete logs unless Paul explicitly asks. Committed run bundles must be PII-free per §9.7: no raw voice
-  WAVs or verbatim-PII transcripts — scrub or omit before `git add` (`docs/debugging.md`).
+- Do not delete logs unless Paul explicitly asks. Never commit anything under `logs/` or `recordings/` (ADR-0266;
+  `tests/test_no_private_media_tracked.py`): no raw voice or verbatim-PII transcripts, §9.7 (`docs/debugging.md`).
 - Never claim live hardware validation unless it actually ran; headless tests do not prove live behavior.
 - Token discipline: do not load audio logs, WAVs, screenshots or run artifacts by default; summarize acoustic
   and test output instead of pasting it.

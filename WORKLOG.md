@@ -2316,8 +2316,10 @@ Valid until: a STOP recipe is qualified live or removed — then treat as histor
     recognizes it from the bare clip and with room-level noise (5/5). Owner 7 and 9 are 0/5 with
     that noise. The matching negative arm hit its time limit and is not measured.
 - `main`'s own tests against this code, in a scratch copy: the only lasting differences are six lists
-  that name the added files, two profiles and two event kinds. Failures caused by the copy not being a
-  Git checkout were identical on `main`. Three load-related timing failures passed when repeated.
+  that name the added files, two profiles and two event kinds. Three load-related timing failures passed
+  when repeated.
+- A stray empty `/tmp/.git` on this computer makes 86 private-fixture tests refuse to run, on `main`
+  too. They pass with `TMPDIR` and `--basetemp` outside `/tmp`. The folder was left in place.
 - Independent review: land after fixes. Fixed: console typing was ignored in STOP mode, a STOP setting
   survived a switch back to an ordinary profile, and v2 immediate barge-in never found its cause.
   Remaining limits are the trial blockers in ADR-0267.

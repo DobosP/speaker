@@ -10,6 +10,7 @@ import pytest
 
 from always_on_agent.acoustic import AcousticLineage, AcousticSource, AcousticSpan
 from always_on_agent.events import EventKind, Mode
+from core import app
 from core.app import build_runtime
 from core.config import (
     add_qwen_raw_stop_profile, add_qwen_verified_stop_profile, apply_final_stt_profile, load_config,
@@ -174,3 +175,46 @@ def test_readiness_never_reports_an_unqualified_stop_profile_ready(monkeypatch, 
     assert not refused.ok and "not qualified for live use" in refused.detail
     monkeypatch.setenv(models.STOP_LIVE_TRIAL_ENV, "1")
     assert check().ok
+
+
+@pytest.mark.parametrize("previous", ["qwen-sensevoice-cpu-v2", "qwen-sensevoice-cpu-v3"])
+def test_switching_back_to_an_ordinary_profile_clears_every_stop_field(previous):
+    paths = dict(qwen_model_dir="/public/qwen", sense_voice_dir="/public/sense",
+                 streaming_model_dir="/public/giga")
+    config = add_qwen_raw_stop_profile(add_qwen_verified_stop_profile(public_config(), **paths), **paths)
+    selected = apply_final_stt_profile(config, previous)[0]
+    assert selected["sherpa"]["asr_stop_confirmation"] == "complete_source_v1"
+    back = apply_final_stt_profile(selected, "sense-voice")[0]["sherpa"]
+    assert not back.get("asr_stop_confirmation") and not back.get("asr_stop_observer")
+    ordinary = apply_final_stt_profile(public_config(), "sense-voice")[0]["sherpa"]
+    assert "asr_stop_confirmation" not in ordinary and "asr_stop_observer" not in ordinary
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_console_typing_is_answered_and_can_stop_in_both_modes(monkeypatch, capsys, strict):
+    engine = ScriptedEngine()
+    runtime = VoiceRuntime(engine, EchoLLM(reply="A public answer."), start_mode=Mode.ASSISTANT,
+                           verified_stop_required=strict)
+    runtime.start(run_bus=False)
+    monkeypatch.setattr(sys, "stdin", iter(["Tell me a public story\n", "\n", "stop\n"]))
+    try:
+        app._run_console(runtime, engine)
+    finally:
+        runtime.stop()
+    assert "assistant> A public answer." in capsys.readouterr().out
+
+
+def test_immediate_barge_uses_the_trigger_frame_start_for_its_cause():
+    """A frame's end belongs to no interval, so only its start owns the cause."""
+    asked = []
+    class Source:
+        def cause_for_speech(self, clock):
+            asked.append(clock)
+            return None
+    engine = SherpaOnnxEngine(SherpaConfig())
+    engine._emit_capture_callback = lambda publish, **_kwargs: publish() or True
+    engine._cb = EngineCallbacks(on_barge_in_result=lambda _signal: None)
+    engine._verified_stop_source = Source()
+    engine._emit_barge_in_callback(detected_at=1.4, speech_start_at=1.4, cause_at=1.3)
+    engine._emit_barge_in_callback(detected_at=1.4, speech_start_at=1.2)
+    assert asked == [1.3, 1.2]

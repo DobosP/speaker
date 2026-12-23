@@ -1,7 +1,7 @@
 # ADR-0259: Keep known self-echo STOP partials outside semantic control
 
 Date: 2026-10-29
-Status: accepted for narrow software implementation; combined verification pending
+Status: accepted software repair; off by default behind `partial_stop_identity` (ADR-0267)
 
 ## Context
 

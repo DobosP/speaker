@@ -796,6 +796,11 @@ class VoiceRuntime:
         if not self._stopping and type(text) is str:
             self.bus.publish(AgentEvent.observation(text, is_final=is_final))
 
+    @property
+    def verified_stop_required(self) -> bool:
+        """Whether engine speech needs a source cause; typed input never does."""
+        return self._verified_stop_required
+
     def submit_text(self, text: str) -> None:
         """Explicit local UI/console text, separately owned from audio callbacks."""
         self._on_final(text)

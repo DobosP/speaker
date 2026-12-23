@@ -1,7 +1,7 @@
 # ADR-0261: Preserve causal input identity across verified STOP work
 
 Date: 2026-10-29
-Status: protocol and opt-in controller software accepted; combined source/product qualification pending
+Status: accepted for the opt-in STOP path only; live start is refused (ADR-0267)
 
 ## Context
 

@@ -4614,6 +4614,7 @@ class SherpaOnnxEngine(AudioEngine):
         diagnostic_span=None,
         input_cause: SourceCause | None = None,
         input_cause_bound: bool = False,
+        cause_at: Optional[float] = None,
     ) -> bool:
         tracker = self._acoustic_turn_tracker
         acoustic = None
@@ -4659,7 +4660,8 @@ class SherpaOnnxEngine(AudioEngine):
                         detected_at=detected_at,
                         input_cause=(
                             captured_cause if raw_cause_mode else
-                            getattr(self, "_verified_stop_source", None).cause_for_speech(speech_start_at)
+                            getattr(self, "_verified_stop_source", None).cause_for_speech(
+                                speech_start_at if cause_at is None else cause_at)
                             if getattr(self, "_verified_stop_source", None) is not None else None
                         ),
                     )
@@ -10881,6 +10883,9 @@ class SherpaOnnxEngine(AudioEngine):
                                             speech_start_at=now,
                                             capture_epoch=capture_epoch,
                                             diagnostic_span=diagnostic_frame_span,
+                                            # ``now`` is this frame's exclusive end;
+                                            # its cause interval owns the start.
+                                            cause_at=getattr(captured, "captured_started_at", None),
                                         )
                             elif eligible:
                                 rejected_run = 0.0

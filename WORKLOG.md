@@ -2296,3 +2296,29 @@ publication stages, boundoverflow/errorinfra. No source/guard modifications by
 journal. Two-fake races correctedtosynchronizeonreadonlyEOF+fixtureoutputready
 withoutalteringrealpacedbenchmarkoraddingcomponentwaits. Source01redimmutable.
 FullCI/newsource-runtime02 native stillpending; no default/live promotion.
+
+## 2026-12-23 — Land the spoken STOP work switched off (ADR-0267)
+
+Valid until: a STOP recipe is qualified live or removed — then treat as history.
+
+- Merged current `main` into `codex/raw-stop-onsets` (25 commits, 2026-10-29 to 2026-11-08).
+- Three default changes found and put behind explicit switches: partial STOP identity and self-echo
+  veto (ADR-0259/0260), the `STOP_APPLIED` receipt, and played-text capture. A physical engine now
+  refuses an unqualified STOP recipe before device or model work, and readiness reports it.
+- Offline checks, CPU only, existing models, no threshold change (43 clips; ordinals only):
+  - Ordinary errors 15→17 of 210 reproduced. Changed owner clips: 4 (3→1), 5 (0→1), 19 (2→1),
+    20 (2→3), 36 (1→4). Cause: the profile swaps the ordinary streaming model too, and ties fall
+    back to it. STOP-clip errors fall from 2 to 0 (owner) and 4 to 0 (microphone).
+  - SenseVoice then Parakeet v3, median of 4 on a loaded computer: 1.26 s + 1.12/0.95/1.64 s
+    (2/4/8 threads) for the microphone span against 1.10 s available; 0.88 s + 0.88/1.17/1.35 s
+    for owner 9 against 0.70 s; 0.50 s + 0.79/0.77/0.81 s for owner 7 against 1.40 s.
+  - The streaming model misses the microphone STOP after 100 to 800 ms of digital silence, and
+    recognizes it from the bare clip and with room-level noise (5/5). Owner 7 and 9 are 0/5 with
+    that noise. The matching negative arm hit its time limit and is not measured.
+- `main`'s own tests against this code, in a scratch copy: the only lasting differences are six lists
+  that name the added files, two profiles and two event kinds. Failures caused by the copy not being a
+  Git checkout were identical on `main`. Three load-related timing failures passed when repeated.
+- Independent review: land after fixes. Fixed: console typing was ignored in STOP mode, a STOP setting
+  survived a switch back to an ordinary profile, and v2 immediate barge-in never found its cause.
+  Remaining limits are the trial blockers in ADR-0267.
+- No microphone, speaker, live route, download, GPU or default change.

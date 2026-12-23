@@ -1,7 +1,7 @@
 # ADR-0263: Separate STOP observation from ordinary VAD admission
 
 Date: 2026-10-30
-Status: experimental candidate rejected by source qualification; redesign pending
+Status: experimental candidate rejected by source qualification; continued by ADR-0264
 
 ## Evidence and scope
 

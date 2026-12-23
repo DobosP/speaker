@@ -1,7 +1,7 @@
 # ADR-0264: Bind intent separately from sealed quiet audio
 
 Date: 2026-10-30
-Status: experimental implementation with failed native qualification
+Status: experimental opt-in with failed native qualification; live start is refused (ADR-0267)
 
 ## Context
 

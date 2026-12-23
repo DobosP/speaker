@@ -1,7 +1,7 @@
 # ADR-0258: Add an explicit CPU profile with complete-source STOP verification
 
 Date: 2026-10-29
-Status: proposed integration; recording effects and full gate pending
+Status: accepted as an explicit opt-in; recorded qualification is red and live start is refused (ADR-0267)
 
 ## Context
 

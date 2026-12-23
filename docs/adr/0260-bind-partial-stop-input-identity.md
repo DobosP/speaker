@@ -1,7 +1,7 @@
 # ADR-0260: Bind partial STOP to its original input identity
 
 Date: 2026-10-29
-Status: accepted for isolated software repair; combined control-policy/effect qualification pending
+Status: accepted software repair; off by default behind `partial_stop_identity` until its false triggers are measured (ADR-0267)
 
 ## Context
 

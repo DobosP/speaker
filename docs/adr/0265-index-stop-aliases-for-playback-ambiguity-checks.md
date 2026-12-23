@@ -1,7 +1,7 @@
 # ADR-0265: Index STOP aliases for playback ambiguity checks
 
 Date: 2026-11-08
-Status: accepted on the experimental STOP branch
+Status: accepted for the opt-in STOP path only (ADR-0267)
 
 ## Decision
 

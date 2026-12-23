@@ -1,6 +1,6 @@
 # Status — speaker
 Single source of current truth: this file > newest accepted ADR in docs/adr/ > everything else (AGENTS.md, Docs discipline).
-Last verified: 2026-11-08 (CPU STOP alias index verified. Compact models miss the microphone command and the larger pair lacks timing margin. Live testing stays gated).
+Last verified: 2026-12-23 (spoken STOP work landed switched off. It is not qualified, and a live engine refuses to start it. Defaults unchanged. Live testing stays stopped).
 Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `WORKLOG.md`.
 ## Current state — runtime
 - Entry guidance only. Last verified: 2026-12-19. `git diff --check` and Agent Ops `check_docs.py .` passed. No change to audio, models, hardware or runtime.
@@ -27,7 +27,7 @@ Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `
 - ADR-0211/0212 retain one mobile TTS lookahead and four ASR credits plus bounded pending PCM, original capture boundaries and session-end revocation.
   Exact playback cleanup releases WAVs; uncertain cleanup retains them. ADR-0220 scopes active assets and ADR-0221 freezes startup thread requests.
   Phone first-audio, sustained RTF/WER, thermal and acoustic behavior remain unvalidated.
-- ADR-0255/0256: CPU Qwen corroborated edits cut Owner37 normalized21→17/213, Mic6 stays4/25; STOP live red/defaults unchanged; ADR-0261 opt-in causal controller369 fakes passes, source/effect qualification pending. Parakeet voter experimental. ADR-0257 adds199-test development evaluators; the legacy response tool rejects leased CPU endpoints.
+- ADR-0255/0256: CPU Qwen corroborated edits cut Owner37 normalized21→17/213, Mic6 stays4/25; STOP live red/defaults unchanged; the opt-in spoken STOP path cannot start live (ADR-0267). Parakeet voter experimental. ADR-0257 adds199-test development evaluators; the legacy response tool rejects leased CPU endpoints.
 - ADR-0215 repairs prospective AMI/Microsoft import closures and private repository-lock test staging; original receipts stay historical.
 - ADR-0213/0219 retain media-first fast/all residency; ADR-0237 retires warm on accepted input/shutdown with local-only cancellation; main/vision stay callable. ADR-0214
   offline acceptance plan in `docs/local_voice_performance.md`. Phone English-only selection and physical quality/thermal gates stay open.
@@ -80,7 +80,7 @@ Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `
   history and diagnostic schema v2 binds four private PCM16 tracks plus the f32le final-input spool
   (ADR-0028/0029/0038/0100/0108/0124/0126/0138).
 ## Live evidence and limits
-- ADR-0258–0265: CPUv2 complete-file STOP 1/1 Mic6, 2/2 Owner37, 7/9 public with zero false. Owner ordinary errors rose from 15 to 17/210. Paced v3 applies 0/1 microphone and 1/2 owner STOPs with zero false on 40 negatives. Compact CTC + SenseVoice agrees on both owner commands in 268–457 ms of warm decode. The microphone miss and larger-pair timing keep qualification red. The indexed playback alias check preserves the existing grammar.
+- ADR-0258–0265/0267: spoken STOP is opt-in, off, and refused by live engines; `SPEAKER_STOP_LIVE_TRIAL=1` is only for an owner-attended trial. RED: paced v3 applies 0/1 microphone and 1/2 owner STOPs (zero false on 40 negatives), the larger verifier pair lacks timing margin, and owner ordinary errors rise 15→17/210 because the profile also swaps the ordinary streaming model. Only a live test can settle room recognition, real-conversation false STOPs and timing. Partial STOP repairs (ADR-0259/0260) are parked behind `partial_stop_identity`, default off.
 - Exact physical STOP is red: `192151`/`193713` failed with enrollment on and off and route settling is unproven (ADR-0072). The 2026-07-16
   vault run recognized `vault` 0/6 and kept only post-GTCRN mic audio, so the failure seam is unknown (ADR-0077).
 - Private replay WER 0.00 is non-disjoint, the BPE candidate is not promotable and the public-v3 Small control stays rejected (ADR-0087);
@@ -95,7 +95,7 @@ Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `
   closed on malformed heartbeats (ADR-0083). The exact LiveKit 1.1.14/Agents 1.6.8/API 1.2.0/protocol 1.1.21 closure is pinned; this host has APM 1.1.10 on 2026-10-10, the Microsoft AEC slice is locked behind five term acceptances, and the exact-input tool-route gate has no owner-labelled run
   (ADR-0108/0124–0126/0163/0164).
 ## Open gates
-- Owner bare-speaker / live A/B pending for barge-in, KWS, Smart Turn and the 4090 route (ADR-0185/0209).
+- Owner bare-speaker / live A/B pending for barge-in, KWS, Smart Turn, spoken STOP and the 4090 route (ADR-0185/0209/0267).
 - Trusted-LAN and Microsoft AEC gates remain open (ADR-0163/0164); repeat 4090 route enrollment/A/B before use (ADR-0209); ADR ledger open.
 ## Next
 - Desktop-first plan: `docs/local_voice_performance.md`; third software pass verified (ADR-0241–0244); live/other-OS gates open; ADR-0236 retains rolling compact evidence.
@@ -106,8 +106,8 @@ Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `
   PriMock overlap and AMI natural-turn stay diagnostic-only (ADR-0160/0161/0162/0166).
 - Mobile ASR: preserve every ADR-0207/0208 artifact; next evidence is a private owner-recorded holdout disjoint between tuning and verdict,
   then phone CPU/RSS/thermal/mic validation. Zipformer stays the English owner and Romanian is deferred (ADR-0203/0205–0208).
-## Verification record (2026-10-29; older platform receipts labelled; commands/history in WORKLOG.md)
-- Prior Python combined CI-style full gate on4c90042: `12897 passed, 40 skipped, 9 warnings` in279.71s; two LiveKit files excluded. Four paired CPU cells/172calls pass selector verdict; STOP red; ADR-0256/evidence/WORKLOG.
+## Verification record (2026-12-23; older platform receipts labelled; commands/history in WORKLOG.md)
+- Python CI-style full gate on the merged STOP candidate: being recorded; two LiveKit files excluded; WORKLOG 2026-12-23. Prior: 12897 passed on4c90042. Four paired CPU cells/172calls pass selector verdict; STOP red; ADR-0256/evidence/WORKLOG.
 - Prior mobile (2026-10-05): `275 passed`, compiled Compact/asset gate `23 passed`, full analysis clean; current cached Sherpa 1.13.3/Gemma 0.16.5.
 - Prior Go HTTP/race/vet/native HTTP/image and fake pipe pass; Python scope `166 passed, 1 skipped`, adapter `73 passed`; installed SDK opt-in refused (missing closure).
 - Prior owner live (2026-10-05): fresh candidate passes 4090 Responsive compatibility; room noise still triggers instruction-copying. Stopped; route/server restored.

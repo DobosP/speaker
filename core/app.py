@@ -505,7 +505,11 @@ def _run_console(runtime: VoiceRuntime, engine) -> None:
             text = line.strip()
             if not text:
                 continue
-            engine.final(text)
+            if runtime.verified_stop_required:
+                # That mode treats engine text as audio; typing is explicit input.
+                runtime.submit_text(text)
+            else:
+                engine.final(text)
             runtime.wait_idle()
             for utterance in engine.spoken[spoken_seen:]:
                 print(f"assistant> {utterance}")

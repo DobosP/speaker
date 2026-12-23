@@ -303,10 +303,11 @@ def apply_final_stt_profile(
     }
     selected = validated[name]
     selected_fields = dict(selected["sherpa"])
-    # An explicit observer cannot leak from a previously applied v3 recipe
-    # into another profile whose metadata does not declare that observer.
-    if "asr_stop_observer" not in selected_fields and "asr_stop_observer" in (config.get("sherpa") or {}):
-        selected_fields["asr_stop_observer"] = ""
+    # STOP settings cannot leak from a previously applied v2/v3 recipe into
+    # another profile whose metadata does not declare them.
+    for stop_field in ("asr_stop_confirmation", "asr_stop_observer"):
+        if stop_field not in selected_fields and stop_field in (config.get("sherpa") or {}):
+            selected_fields[stop_field] = ""
     effective = deep_merge(config, {"sherpa": selected_fields})
     if selected_fields.get("asr_stop_observer") == "silero_raw_v4":
         rate = effective["sherpa"].get("sample_rate", 16000)

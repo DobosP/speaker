@@ -404,3 +404,16 @@ def test_explicit_input_winning_registration_cannot_rebase_next_voiced_frame(mon
         fresh=feed(r,e,h,8,voiced=True)
         assert fresh is not None and h.cause_for_speech(1.8) is fresh
     finally:close(h)
+
+
+def test_first_voiced_frame_start_owns_its_cause_but_its_exclusive_end_does_not():
+    r,e,h,v,voter,votes=setup()
+    try:
+        for n in range(3): feed(r,e,h,n)
+        captured=block(r,e,3,voiced=True)[0]
+        cause=feed(r,e,h,3,voiced=True)
+        assert cause is not None
+        end=captured.captured_started_at+(captured.source_sample_end-captured.source_sample_start)/captured.sample_rate_hz
+        assert h.cause_for_speech(captured.captured_started_at) is cause
+        assert h.cause_for_speech(end) is None
+    finally: close(h)

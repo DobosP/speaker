@@ -1,7 +1,7 @@
 # ADR-0262: Share complete STOP grammar and own full-source verification
 
 Date: 2026-10-29
-Status: accepted shared grammar; source collector/worker integration pending
+Status: accepted for the opt-in STOP path only; live start is refused (ADR-0267)
 
 ## Context
 

@@ -149,6 +149,9 @@ def fixture_runtime_config(cfg):
     # analyzer, task actor, capability authority and playback history remain.
     return {
         "sherpa": asdict(cfg),
+        # Both compared profiles keep the ADR-0259/0260 repairs used by every
+        # recorded packet; the ordinary application default leaves them off.
+        "partial_stop_identity": True,
         "tts": {"streaming": True},
         "warm_on_start": False,
         "memory": {"backend": "session"},

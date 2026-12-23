@@ -248,10 +248,18 @@ class VoiceRuntime:
         diagnostic_observer: Optional[Callable[[object], object]] = None,
         diagnostic_invalidator: Optional[Callable[[str], object]] = None,
         verified_stop_required: bool = False,
+        partial_stop_identity: bool = False,
     ):
         if type(verified_stop_required) is not bool:
             raise TypeError("verified_stop_required must be boolean")
+        if type(partial_stop_identity) is not bool:
+            raise TypeError("partial_stop_identity must be boolean")
         self._verified_stop_required = verified_stop_required
+        # ADR-0259/0260 partial STOP repairs. Off keeps the established partial
+        # path: they make more provisional STOP hypotheses effective, so they
+        # need their own false-trigger qualification before becoming a default.
+        self._partial_stop_identity = partial_stop_identity
+        self._stop_receipts = verified_stop_required or partial_stop_identity
         if type(warm_start_policy) is not str or warm_start_policy not in {"all", "fast"}:
             raise ValueError("warm_start_policy must be 'all' or 'fast'")
         self._warm_start_policy = warm_start_policy
@@ -1888,9 +1896,10 @@ class VoiceRuntime:
             if self._verified_stop_required:
                 self._observe_voice(text)
                 return
+            scoped = self._partial_stop_identity
             input_cursor = (
                 self._latest_input_arrival_generation(), self.supervisor.input_epoch
-            )
+            ) if scoped else None
             if not self._acoustic_revisions.accept(
                 acoustic, revision, final=False, input_cursor=input_cursor
             ):
@@ -1898,20 +1907,22 @@ class VoiceRuntime:
                     "dropping stale acoustic partial: revision=%d", revision
                 )
                 return
-            try:
-                owned_partial_scope = self._acoustic_revisions.observed_partial_scope(
-                    acoustic, revision, input_cursor
-                )
-            except ValueError:
-                return
-            if owned_partial_scope is not None and owned_partial_scope != input_cursor:
-                return
+            owned_partial_scope = None
+            if scoped:
+                try:
+                    owned_partial_scope = self._acoustic_revisions.observed_partial_scope(
+                        acoustic, revision, input_cursor
+                    )
+                except ValueError:
+                    return
+                if owned_partial_scope is not None and owned_partial_scope != input_cursor:
+                    return
             # A recognizer interim that already reads as our just-played TTS is
             # not new user speech.  Preview only: the final guard owns the echo
             # diagnostic and consumes it.  Most importantly, do not let an echo
             # partial cancel a valid answer still in preprocessing.
             if self._resume.preview_self_echo(text):
-                if exact_control_class(text) == ("stop", ""):
+                if scoped and exact_control_class(text) == ("stop", ""):
                     # STOP partials are effectful downstream. A known echo
                     # cannot regain that authority through observation traffic.
                     return
@@ -1931,17 +1942,19 @@ class VoiceRuntime:
             if normalize_text(text):
                 if owned_partial_scope is None:
                     partial_generation = self._begin_partial_fence(acoustic)
-                    with self._input_generation_lock:
-                        # Later updates reuse this fence's creation-time epoch;
-                        # _begin_partial_fence retains its one-time effects.
-                        owned_partial_scope = (
-                            self._partial_fence_generation, self._partial_fence_input_epoch
-                        )
-                if not self._acoustic_revisions.bind_observed_partial_scope(
-                    acoustic, revision, input_cursor, owned_partial_scope
-                ):
-                    return
-                partial_input_generation, partial_input_epoch = owned_partial_scope
+                    if scoped:
+                        with self._input_generation_lock:
+                            # Later updates reuse this fence's creation-time epoch;
+                            # _begin_partial_fence retains its one-time effects.
+                            owned_partial_scope = (
+                                self._partial_fence_generation, self._partial_fence_input_epoch
+                            )
+                if scoped:
+                    if not self._acoustic_revisions.bind_observed_partial_scope(
+                        acoustic, revision, input_cursor, owned_partial_scope
+                    ):
+                        return
+                    partial_input_generation, partial_input_epoch = owned_partial_scope
             if partial_generation is not None:
                 self.supervisor.cancel_pending_aux_tts()
             if self._dispatcher is not None:
@@ -2023,7 +2036,7 @@ class VoiceRuntime:
                     or not self._acoustic_revisions.can_accept(acoustic, revision, final=True)):
                     return
             else:
-                if not self._acoustic_revisions.final_input_is_current(
+                if self._partial_stop_identity and not self._acoustic_revisions.final_input_is_current(
                     acoustic,
                     (self._latest_input_arrival_generation(), self.supervisor.input_epoch),
                 ):
@@ -3100,8 +3113,9 @@ class VoiceRuntime:
                         AgentEvent.stop("command", already_cancelled=True,
                                         acoustic=acoustic, revision=revision)
                     )
-                self.bus.publish(AgentEvent(EventKind.STOP_APPLIED,
-                                            {"reason": applied_reason}, priority=90))
+                if self._stop_receipts:
+                    self.bus.publish(AgentEvent(EventKind.STOP_APPLIED,
+                                                {"reason": applied_reason}, priority=90))
         elif action == "confirm":
             with self._terminal_effect_lock:
                 if self._stopping:
@@ -3470,7 +3484,7 @@ class VoiceRuntime:
         if event.payload.get("already_cancelled", False):
             return
         with self._terminal_effect_lock:
-            if self._stopping:
+            if self._stop_receipts and self._stopping:
                 return
             # Runtime owns analyzer STOP end-to-end: generation validation,
             # dispatcher retirement, supervisor cancellation, and physical
@@ -3511,9 +3525,9 @@ class VoiceRuntime:
             # Stop also cancels pending fast-path actions (e.g. a running timer).
             if self._intents is not None:
                 self._intents.cancel_all()
-            self.bus.publish(AgentEvent(EventKind.STOP_APPLIED,
-                                        {"reason": "analyzer_stop"}, priority=90))
-
+            if self._stop_receipts:
+                self.bus.publish(AgentEvent(EventKind.STOP_APPLIED,
+                                            {"reason": "analyzer_stop"}, priority=90))
 
     # --- bus subscriber ---
     def _on_event(self, event: AgentEvent) -> None:

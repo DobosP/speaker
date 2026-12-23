@@ -33,7 +33,8 @@ def acoustic(turn=1):
 
 def playing():
     engine = CountingEngine()
-    runtime = VoiceRuntime(engine, EchoLLM(reply="An ongoing answer."), start_mode=Mode.ASSISTANT)
+    runtime = VoiceRuntime(engine, EchoLLM(reply="An ongoing answer."), start_mode=Mode.ASSISTANT,
+                           partial_stop_identity=True)
     runtime.start(run_bus=False)
     engine.final("Tell me a public story")
     assert runtime.wait_idle(include_playback=False)

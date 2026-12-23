@@ -119,6 +119,8 @@ def test_raw_setup_requires_an_explicit_verified_streaming_tuple_before_assets(t
 
 @pytest.mark.parametrize("problem", ["none", "model", "runtime", "rate", "block", "mode", "unknown"])
 def test_raw_readiness_reports_failure_without_inference_or_device(monkeypatch, problem):
+    # The unqualified-recipe refusal has its own tests; isolate asset checks.
+    monkeypatch.setenv("SPEAKER_STOP_LIVE_TRIAL", "1")
     from core.engines import _qwen_assets as assets
     from core.readiness import check_sherpa_models
     selected, _ = apply_final_stt_profile(add(base()), "qwen-sensevoice-cpu-v3")
@@ -158,6 +160,8 @@ def test_raw_readiness_reports_failure_without_inference_or_device(monkeypatch, 
 
 
 def test_legacy_readiness_never_imports_or_validates_raw_observer(monkeypatch):
+    # The unqualified-recipe refusal has its own tests; isolate asset checks.
+    monkeypatch.setenv("SPEAKER_STOP_LIVE_TRIAL", "1")
     from core.engines import _qwen_assets as assets
     from core.readiness import check_sherpa_models
     selected, _ = apply_final_stt_profile(base(), "qwen-sensevoice-cpu-v2")

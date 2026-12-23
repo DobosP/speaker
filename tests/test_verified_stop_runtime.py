@@ -317,7 +317,8 @@ def test_stale_ordinary_final_preserves_cause_watermark_and_grants():
 
 @pytest.mark.parametrize('path',['command','analyzer'])
 def test_legacy_actual_stop_effect_has_data_only_trace(path):
-    e=HeldEngine();r=VoiceRuntime(e,EchoLLM(reply='An ongoing answer.'),start_mode=Mode.ASSISTANT)
+    e=HeldEngine();r=VoiceRuntime(e,EchoLLM(reply='An ongoing answer.'),start_mode=Mode.ASSISTANT,
+        partial_stop_identity=True)
     seen=[];r.start(run_bus=False);r.bus.subscribe(seen.append)
     try:
         e.final('Tell me a public story');held(r,e);before=e.stop_calls

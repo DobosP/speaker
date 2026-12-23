@@ -22,6 +22,7 @@ from .minicpm_identity import (
 )
 from .engines._sherpa_models import (
     read_onnx_custom_metadata, validate_bpe_vocab_file, validate_kitten_tts_config,
+    stop_recipe_refusal,
 )
 from .engines.speaker_gate import resolve_speaker_identity_activation
 
@@ -150,6 +151,9 @@ def check_sherpa_models(
             (raw_stop_runtime_validator or validate_raw_v4_runtime)()
         except (ImportError, OSError, RuntimeError, TypeError, ValueError):
             problems.append("raw STOP observer needs its pinned Silero v4 model and CPU ONNX Runtime")
+    refusal = stop_recipe_refusal(stop_mode, stop_observer)
+    if refusal:
+        problems.append(refusal)
     if stop_mode:
         if (stop_mode != "complete_source_v1" or sherpa.get("provider") != "cpu"
             or type(sherpa.get("asr_num_threads")) is not int or sherpa.get("asr_num_threads") != 2
@@ -361,7 +365,9 @@ def check_sherpa_models(
 
     if problems:
         hint = "python -m tools.setup_models  # writes config.local.json"
-        if stop_observer == "silero_raw_v4":
+        if refusal:
+            hint = "select a final STT profile without verified STOP"
+        elif stop_observer == "silero_raw_v4":
             hint = ("restore the pinned Silero v4 model; "
                     "python -m pip install -r requirements-stop-cpu.txt; "
                     "keep logical 16000 Hz and 100 ms blocks")

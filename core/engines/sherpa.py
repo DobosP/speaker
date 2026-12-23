@@ -522,6 +522,7 @@ from ._sherpa_models import (
     build_tts,
     build_vad,
     create_recognizer_stream,
+    stop_recipe_refusal,
 )
 from .speaker_gate import (
     SpeakerGate,
@@ -5581,6 +5582,14 @@ class SherpaOnnxEngine(AudioEngine):
             raise
 
     def _start_impl(self, callbacks: EngineCallbacks) -> None:
+        # Before any device, model or prior-owner work: an unqualified STOP
+        # recipe never reaches a microphone by selection alone.
+        refusal = stop_recipe_refusal(
+            getattr(self.config, "asr_stop_confirmation", ""),
+            getattr(self.config, "asr_stop_observer", ""),
+        )
+        if refusal:
+            raise RuntimeError(refusal)
         prior_stop_source = getattr(self, "_verified_stop_source", None)
         if prior_stop_source is not None and not prior_stop_source.closed:
             raise RuntimeError("cannot start audio: previous STOP owner is still live")
@@ -8447,7 +8456,10 @@ class SherpaOnnxEngine(AudioEngine):
             speaker_authority = speaker_authority_scope is not None
         return CaptureBlockContext(
             input_observation=getattr(stamp, "input_observation", None),
-            played_texts=(getattr(self, "_now_playing", ""),) + tuple(getattr(self, "_recent_spoken", ())),
+            played_texts=(
+                (getattr(self, "_now_playing", ""),) + tuple(getattr(self, "_recent_spoken", ()))
+                if self._verified_stop_enabled() else ()
+            ),
             source_domain=self._capture_resolution,
             authority_source_generation=context_authority_generation,
             authority_source_device=context_authority_device,
@@ -16299,7 +16311,10 @@ class SherpaOnnxEngine(AudioEngine):
                     reason="tail",
                     text=new_text,
                 )
-                return "promoted" if promoted else "dropped"
+                # Only the raw-cause recipe can refuse a promotion here.
+                return ("promoted" if promoted
+                        or getattr(self.config, "asr_stop_observer", "") != "silero_raw_v4"
+                        else "dropped")
 
         endpoint = False
         try:
@@ -16820,15 +16835,19 @@ class SherpaOnnxEngine(AudioEngine):
                 st["route_revoked"] = st.get("route_revoked", 0) + 1
                 return False
 
+            raw_cause_mode = getattr(self.config, "asr_stop_observer", "") == "silero_raw_v4"
+            if not raw_cause_mode:
+                st["cuts"] = st.get("cuts", 0) + 1
             # Seed the CLEAN normal stream from candidate USER PCM before firing.
             # The dedicated detection stream may contain a folded own-echo prefix
             # and is discarded by the handoff.
             promoted=self._promote_word_cut_candidate(
                 recognizer, stream, normal_stream, reason="cut", text=new_text
             )
-            if getattr(self.config,"asr_stop_observer","")=="silero_raw_v4" and not promoted:
-                return False
-            st["cuts"] = st.get("cuts", 0) + 1
+            if raw_cause_mode:
+                if not promoted:
+                    return False
+                st["cuts"] = st.get("cuts", 0) + 1
             self._barge_in_fired_this_run = True
             self._barge_in_suppressed_until = now + max(
                 0.0, self.config.barge_in_suppress_sec

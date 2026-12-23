@@ -188,6 +188,31 @@ def create_recognizer_stream(
 # runtime and test suite import without the native package installed.
 
 
+STOP_LIVE_TRIAL_ENV = "SPEAKER_STOP_LIVE_TRIAL"
+STOP_UNQUALIFIED = (
+    "verified STOP is not qualified for live use (ADR-0267): select a "
+    "final STT profile without it; " + STOP_LIVE_TRIAL_ENV + "=1 is only for an "
+    "owner-attended live trial"
+)
+# (confirmation, observer) recipes that passed recorded AND live qualification.
+# Deliberately empty: every current recipe misses real STOP commands.
+_QUALIFIED_STOP_RECIPES: frozenset[tuple[str, str]] = frozenset()
+
+
+def stop_recipe_refusal(confirmation: object, observer: object, *, environ=None) -> str:
+    """Why a live engine must refuse this STOP recipe, or empty when it may start."""
+    if not confirmation and not observer:
+        return ""
+    if type(confirmation) is str and type(observer) is str and (
+        (confirmation, observer) in _QUALIFIED_STOP_RECIPES
+    ):
+        return ""
+    if environ is None:
+        import os
+        environ = os.environ
+    return "" if environ.get(STOP_LIVE_TRIAL_ENV) == "1" else STOP_UNQUALIFIED
+
+
 def build_recognizer(c: "SherpaConfig"):
     """Streaming transducer ASR recognizer, or ``None`` if no model configured.
 

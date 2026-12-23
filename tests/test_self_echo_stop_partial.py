@@ -32,6 +32,7 @@ def playing(*, echo_enabled=True):
     runtime = VoiceRuntime(
         engine, EchoLLM(reply="An ongoing answer."), start_mode=Mode.ASSISTANT,
         resume_config=ResumeConfig(echo_guard_enabled=echo_enabled),
+        partial_stop_identity=True,
     )
     runtime.start(run_bus=False)
     engine.final("Tell me a story")
@@ -116,6 +117,7 @@ def test_known_stop_echo_partial_does_not_retire_blocked_preprocessing(monkeypat
     runtime = VoiceRuntime(
         engine, EchoLLM(reply="Still answering."), addressing=gate,
         resume_config=ResumeConfig(echo_guard_enabled=True),
+        partial_stop_identity=True,
     )
     runtime.start(run_bus=False)
     seen, dispatcher_calls = [], []

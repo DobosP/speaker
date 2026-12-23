@@ -1094,10 +1094,14 @@ def build_runtime(
         command_phrases=(config.get("commands") or {}).keys(),
     )
 
-    # Only an explicit qualified recipe requests complete-source control admission.
+    # Only the explicit opt-in recipe requests complete-source control admission.
+    # Live engines separately refuse to start it while it is unqualified.
     verified_stop_args = {}
     if str((config.get("sherpa") or {}).get("asr_stop_confirmation", "")) == "complete_source_v1":
         verified_stop_args["verified_stop_required"] = True
+    # ADR-0259/0260 partial STOP repairs are separate and off by default.
+    if "partial_stop_identity" in config:
+        verified_stop_args["partial_stop_identity"] = config["partial_stop_identity"]
     runtime = VoiceRuntime(
         engine,
         llm,

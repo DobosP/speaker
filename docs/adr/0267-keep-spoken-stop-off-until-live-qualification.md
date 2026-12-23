@@ -49,19 +49,19 @@ warning is easy to miss.
 ## Known blockers for a live trial
 
 An independent review on 2026-12-23 found no default change, no way around the refusal, no wrong or
-repeated STOP and no deadlock. It found these limits inside the opt-in path. Solve or accept each one
+repeated STOP and, by reading the code, no deadlock. It found these limits inside the opt-in path. Solve or accept each one
 before setting `SPEAKER_STOP_LIVE_TRIAL=1`:
 
-- After one failure of the raw observer (v3), the next capture gap ends the capture loop with
-  "the assistant has stopped listening". Ignoring that error would be worse: this mode drops all speech
-  without a source cause, so the assistant would be deaf without saying so. It needs a designed
-  recovery or a spoken notice.
+- After one failure of the raw observer (v3), all speech is ignored and only a metric says so. The next
+  capture gap then ends the capture loop with "the assistant has stopped listening". Ignoring that error
+  would remove the only visible sign. It needs a designed recovery or a spoken notice.
 - If the shared verifier is busy with an ordinary final for more than 0.1 s, a real STOP is dropped
   without a retry or a notice. The older STOP routes are off in this mode.
 - With an enrolled speaker and input gating on, every STOP needs a voice match (ADR-0258). With no
   enrolled speaker, any person can stop the assistant.
 - Immediate barge-in under v2 looked up its cause at the end of the frame and never found one. This is
-  fixed and tested at the callback, but not through a complete live capture loop.
+  fixed and tested at the callback, but not through a complete live capture loop. If two speech bursts
+  overlap by a few milliseconds, the lookup still finds no single cause and ignores that barge-in.
 
 ## Consequences
 

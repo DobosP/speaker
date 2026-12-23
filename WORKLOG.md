@@ -2316,11 +2316,16 @@ Valid until: a STOP recipe is qualified live or removed — then treat as histor
     recognizes it from the bare clip and with room-level noise (5/5). Owner 7 and 9 are 0/5 with
     that noise. The matching negative arm hit its time limit and is not measured.
 - `main`'s own tests against this code, in a scratch copy: the only lasting differences are six lists
-  that name the added files, two profiles and two event kinds. Three load-related timing failures passed
+  that name the added files, two profiles and two event kinds. Two load-related timing failures passed
   when repeated.
 - A stray empty `/tmp/.git` on this computer makes 86 private-fixture tests refuse to run, on `main`
   too. They pass with `TMPDIR` and `--basetemp` outside `/tmp`. The folder was left in place.
+- Full CI-style gate on `85ae02c`, eight parallel file groups, two LiveKit files excluded:
+  **13,771 passed, 31 skipped, 1 failed**; longest group 239 s. The failure is
+  `test_main_real_signal_prelink_returns_signal_status_without_receipt[2-130]`. A shell background job
+  ignores Ctrl-C, so the test cannot receive it. It passes in the foreground and in the background with
+  Ctrl-C restored, and behaves the same on `main`. LiveKit files: 30 passed.
 - Independent review: land after fixes. Fixed: console typing was ignored in STOP mode, a STOP setting
   survived a switch back to an ordinary profile, and v2 immediate barge-in never found its cause.
-  Remaining limits are the trial blockers in ADR-0267.
+  Remaining limits are the trial blockers in ADR-0267. Second review of the fixes: land.
 - No microphone, speaker, live route, download, GPU or default change.

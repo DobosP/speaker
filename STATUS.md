@@ -107,7 +107,7 @@ Runtime/evidence facts are as of 2026-08-21 unless dated; historical receipts: `
 - Mobile ASR: preserve every ADR-0207/0208 artifact; next evidence is a private owner-recorded holdout disjoint between tuning and verdict,
   then phone CPU/RSS/thermal/mic validation. Zipformer stays the English owner and Romanian is deferred (ADR-0203/0205–0208).
 ## Verification record (2026-12-23; older platform receipts labelled; commands/history in WORKLOG.md)
-- Python CI-style full gate on the merged STOP candidate: being recorded; two LiveKit files excluded; WORKLOG 2026-12-23. Prior: 12897 passed on4c90042. Four paired CPU cells/172calls pass selector verdict; STOP red; ADR-0256/evidence/WORKLOG.
+- Python CI-style full gate on the merged STOP candidate: `13,771 passed, 31 skipped`, plus one Ctrl-C test that passes only outside a background job (same on main); the two excluded LiveKit files pass separately (30); WORKLOG 2026-12-23. Prior: 12897 passed on4c90042. Four paired CPU cells/172calls pass selector verdict; STOP red; ADR-0256/evidence/WORKLOG.
 - Prior mobile (2026-10-05): `275 passed`, compiled Compact/asset gate `23 passed`, full analysis clean; current cached Sherpa 1.13.3/Gemma 0.16.5.
 - Prior Go HTTP/race/vet/native HTTP/image and fake pipe pass; Python scope `166 passed, 1 skipped`, adapter `73 passed`; installed SDK opt-in refused (missing closure).
 - Prior owner live (2026-10-05): fresh candidate passes 4090 Responsive compatibility; room noise still triggers instruction-copying. Stopped; route/server restored.

@@ -229,6 +229,99 @@ def test_confirm_forwards_current_capture_diagnostic_authority():
     assert observed["diagnostic_span"] is span
 
 
+def test_revoked_confirm_capture_cause_aborts_before_cut_and_fresh_trigger_can_retry():
+    from types import SimpleNamespace
+    from always_on_agent.input_causes import InputCauseRegistry
+    registry=InputCauseRegistry(); observer=registry.observer; channel=observer.open_channel()
+    original=observer.register_audio(channel,observer.context_cell.value,1)
+    eng=_engine(asr_stop_observer="silero_raw_v4")
+    first_ref=object(); later_ref=object(); requests=[]; signals=[]
+    def cause_for_capture(ref):
+        requests.append(ref)
+        return original if ref is first_ref else later
+    eng._verified_stop_source=SimpleNamespace(cause_for_capture=cause_for_capture,
+        cause_for_speech=lambda _:pytest.fail("no late timestamp/current cause lookup"))
+    eng._capture_callback_context.input_capture_reference=first_ref
+    eng._cb=EngineCallbacks(on_barge_in_result=signals.append,input_observer=observer)
+    recognizer,stream=_FakeRecognizer(["", "hey wait"]),_FakeStream()
+    now=time.monotonic(); eng._begin_barge_confirm(recognizer,stream,now)
+    registry.advance_epoch(1)
+    later=observer.register_audio(channel,observer.context_cell.value,2)
+    eng._capture_callback_context.input_capture_reference=later_ref
+    generation=eng._speak_gen
+    assert not eng._barge_confirm_step(recognizer,stream,_BLOCK,now+.1)
+    assert signals==[] and eng._speak_gen==generation and not eng._stop_speaking.is_set()
+    assert eng._confirm_handoff_pending is None and not eng._barge_in_fired_this_run
+    assert requests==[first_ref]
+    assert not registry.admit(original)
+    recognizer,stream=_FakeRecognizer(["", "hey wait"]),_FakeStream()
+    eng._begin_barge_confirm(recognizer,stream,now+.2)
+    assert eng._barge_confirm_step(recognizer,stream,_BLOCK,now+.3)
+    assert len(signals)==1 and signals[0].input_cause is later
+    assert eng._confirm_handoff_pending.input_cause is later
+    assert eng._confirm_handoff_pending.input_cause_bound
+
+
+@pytest.mark.parametrize("available",[True,False])
+def test_generic_barge_captures_reference_before_callback_and_never_upgrades_none(available):
+    from types import SimpleNamespace
+    from always_on_agent.input_causes import InputCauseRegistry
+    registry=InputCauseRegistry(); observer=registry.observer; channel=observer.open_channel()
+    cause=observer.register_audio(channel,observer.context_cell.value,1)
+    eng=_engine(asr_stop_observer="silero_raw_v4"); reference=object(); signals=[]
+    eng._capture_callback_context.input_capture_reference=reference
+    eng._verified_stop_source=SimpleNamespace(cause_for_capture=lambda ref:cause if available and ref is reference else None,
+        cause_for_speech=lambda _:pytest.fail("timestamp cannot create input authority"))
+    eng._cb=EngineCallbacks(on_barge_in_result=signals.append,input_observer=observer)
+    def deferred(callback,**_):
+        eng._capture_callback_context.input_capture_reference=object()
+        callback(); return True
+    eng._emit_capture_callback=deferred
+    assert eng._emit_barge_in_callback(detected_at=2.,speech_start_at=1.2) is available
+    assert len(signals)==int(available)
+    if available: assert signals[0].input_cause is cause
+
+
+def test_existing_bound_none_confirm_cannot_claim_playback_or_upgrade_to_current_cause():
+    from types import SimpleNamespace
+    from always_on_agent.input_causes import InputCauseRegistry
+    registry=InputCauseRegistry(); observer=registry.observer; channel=observer.open_channel()
+    cause=observer.register_audio(channel,observer.context_cell.value,1)
+    eng=_engine(asr_stop_observer="silero_raw_v4"); signals=[]
+    eng._capture_callback_context.input_capture_reference=object()
+    eng._verified_stop_source=SimpleNamespace(cause_for_capture=lambda _:cause)
+    eng._cb=EngineCallbacks(on_barge_in_result=signals.append,input_observer=observer)
+    recognizer,stream=_FakeRecognizer(["", "hey wait"]),_FakeStream(); now=time.monotonic()
+    eng._begin_barge_confirm(recognizer,stream,now)
+    eng._confirm_input_cause=None  # existing unavailable-at-birth window must remain unavailable
+    assert eng._confirm_input_cause_bound
+    generation=eng._speak_gen
+    assert not eng._barge_confirm_step(recognizer,stream,_BLOCK,now+.1)
+    assert eng._speak_gen==generation and not eng._stop_speaking.is_set()
+    assert not eng._barge_in_fired_this_run and eng._confirm_handoff_pending is None and signals==[]
+
+
+def test_confirm_cause_revoked_inside_native_decode_cannot_claim_playback():
+    from types import SimpleNamespace
+    from always_on_agent.input_causes import InputCauseRegistry
+    registry=InputCauseRegistry(); observer=registry.observer; channel=observer.open_channel()
+    cause=observer.register_audio(channel,observer.context_cell.value,1)
+    eng=_engine(asr_stop_observer="silero_raw_v4"); signals=[]
+    eng._capture_callback_context.input_capture_reference=object()
+    eng._verified_stop_source=SimpleNamespace(cause_for_capture=lambda _:cause)
+    eng._cb=EngineCallbacks(on_barge_in_result=signals.append,input_observer=observer)
+    class RevokingRecognizer(_FakeRecognizer):
+        def __init__(self): super().__init__(["", "hey wait"]); self.decoded=False
+        def is_ready(self,_): return not self.decoded
+        def decode_stream(self,_): self.decoded=True; registry.reserve_explicit()
+    recognizer,stream=RevokingRecognizer(),_FakeStream(); now=time.monotonic()
+    eng._begin_barge_confirm(recognizer,stream,now); generation=eng._speak_gen
+    assert not eng._barge_confirm_step(recognizer,stream,_BLOCK,now+.1)
+    assert recognizer.decoded and not registry.observer.is_live(cause)
+    assert signals==[] and eng._speak_gen==generation and not eng._stop_speaking.is_set()
+    assert not eng._barge_in_fired_this_run and eng._confirm_handoff_pending is None
+
+
 def test_stop_command_confirms_alone():
     rec = _Rec()
     eng = _engine(rec, barge_confirm_min_words=2)

@@ -22,6 +22,7 @@ from .minicpm_identity import (
 )
 from .engines._sherpa_models import (
     read_onnx_custom_metadata, validate_bpe_vocab_file, validate_kitten_tts_config,
+    stop_recipe_refusal,
 )
 from .engines.speaker_gate import resolve_speaker_identity_activation
 
@@ -96,6 +97,8 @@ def check_sherpa_models(
     *,
     include_tts: bool = True,
     include_kws: bool = True,
+    raw_stop_model_validator: Optional[Callable[[str], None]] = None,
+    raw_stop_runtime_validator: Optional[Callable[[], None]] = None,
 ) -> Check:
     sherpa = (config or {}).get("sherpa", {}) or {}
     problems: list[str] = []
@@ -131,6 +134,43 @@ def check_sherpa_models(
     )
     for key in required_paths:
         require(key)
+
+    stop_mode = sherpa.get("asr_stop_confirmation", "")
+    stop_observer = sherpa.get("asr_stop_observer", "")
+    if type(stop_observer) is not str or stop_observer not in {"", "silero_raw_v4"}:
+        problems.append("verified STOP observer is unsupported")
+    if stop_observer == "silero_raw_v4":
+        rate = sherpa.get("sample_rate", 16000)
+        block = sherpa.get("block_sec", .1)
+        if (stop_mode != "complete_source_v1" or type(rate) is not int or rate != 16000
+            or type(block) not in (int, float) or block != .1):
+            problems.append("raw STOP observer requires complete-source control, logical 16000 Hz and 100 ms blocks")
+        try:
+            from .engines._silero_raw_v4 import validate_raw_v4_model, validate_raw_v4_runtime
+            (raw_stop_model_validator or validate_raw_v4_model)(sherpa.get("vad_model", ""))
+            (raw_stop_runtime_validator or validate_raw_v4_runtime)()
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+            problems.append("raw STOP observer needs its pinned Silero v4 model and CPU ONNX Runtime")
+    refusal = stop_recipe_refusal(stop_mode, stop_observer)
+    if refusal:
+        problems.append(refusal)
+    if stop_mode:
+        if (stop_mode != "complete_source_v1" or sherpa.get("provider") != "cpu"
+            or type(sherpa.get("asr_num_threads")) is not int or sherpa.get("asr_num_threads") != 2
+            or sherpa.get("asr_decoding_method") != "modified_beam_search"
+            or type(sherpa.get("asr_max_active_paths")) is not int or sherpa.get("asr_max_active_paths") != 4
+            or sherpa.get("asr_hotwords")
+            or sherpa.get("asr_final_backend") != "qwen_cpu"
+            or sherpa.get("asr_final_verifier_backend") != "sense_voice"):
+            problems.append("verified STOP CPU recipe is inconsistent")
+        require("vad_model", label="verified STOP VAD")
+        try:
+            from .engines._qwen_assets import validate_giga_streaming_paths, validate_sense_voice
+            validate_giga_streaming_paths({role: sherpa.get("asr_" + role, "")
+                                          for role in ("encoder", "decoder", "joiner", "tokens")})
+            validate_sense_voice(sherpa.get("asr_final_verifier_model", ""))
+        except (ImportError, OSError, RuntimeError, ValueError):
+            problems.append("verified STOP model tuple is unavailable or incompatible")
 
     # Contextual biasing is selected by the phrase list, not by an inert vocab
     # path. sherpa-onnx otherwise defaults to cjkchar and silently mis-encodes
@@ -311,7 +351,7 @@ def check_sherpa_models(
     # Punctuation and keyword spotting are also constructed eagerly.  A partial
     # KWS group is not a degraded optional path once its encoder selects it.
     require_if_configured("punct_model")
-    if include_kws and sherpa.get("kws_encoder", ""):
+    if include_kws and stop_mode != "complete_source_v1" and sherpa.get("kws_encoder", ""):
         for key in (
             "kws_tokens", "kws_encoder", "kws_decoder", "kws_joiner",
             "kws_keywords_file",
@@ -324,11 +364,18 @@ def check_sherpa_models(
         require("denoise_model")
 
     if problems:
+        hint = "python -m tools.setup_models  # writes config.local.json"
+        if refusal:
+            hint = "select a final STT profile without verified STOP"
+        elif stop_observer == "silero_raw_v4":
+            hint = ("restore the pinned Silero v4 model; "
+                    "python -m pip install -r requirements-stop-cpu.txt; "
+                    "keep logical 16000 Hz and 100 ms blocks")
         return Check(
             "sherpa models",
             False,
             "; ".join(problems) + " (config.json/config.local.json)",
-            "python -m tools.setup_models  # writes config.local.json",
+            hint,
         )
     detail = (
         "selected ASR + TTS/frontend paths set"

@@ -211,6 +211,10 @@ class LiveKitEngine(AudioEngine):
             self._asr_thread = None
         if self._asr_stream is not None:
             raise RuntimeError("a prior LiveKit ASR stream was not retired")
+        if getattr(self._cfg, "asr_stop_confirmation", "") or getattr(self._cfg, "asr_stop_observer", ""):
+            # This transport has no complete-source producer: spoken STOP would
+            # silently disappear, so not even the live trial may select it.
+            raise RuntimeError("verified STOP is unsupported by the LiveKit engine")
         self._cb = callbacks
         self._output_ready.clear()
         self._session_cancel_requested.clear()

@@ -188,6 +188,31 @@ def create_recognizer_stream(
 # runtime and test suite import without the native package installed.
 
 
+STOP_LIVE_TRIAL_ENV = "SPEAKER_STOP_LIVE_TRIAL"
+STOP_UNQUALIFIED = (
+    "verified STOP is not qualified for live use (ADR-0267): select a "
+    "final STT profile without it; " + STOP_LIVE_TRIAL_ENV + "=1 is only for an "
+    "owner-attended live trial"
+)
+# (confirmation, observer) recipes that passed recorded AND live qualification.
+# Deliberately empty: every current recipe misses real STOP commands.
+_QUALIFIED_STOP_RECIPES: frozenset[tuple[str, str]] = frozenset()
+
+
+def stop_recipe_refusal(confirmation: object, observer: object, *, environ=None) -> str:
+    """Why a live engine must refuse this STOP recipe, or empty when it may start."""
+    if not confirmation and not observer:
+        return ""
+    if type(confirmation) is str and type(observer) is str and (
+        (confirmation, observer) in _QUALIFIED_STOP_RECIPES
+    ):
+        return ""
+    if environ is None:
+        import os
+        environ = os.environ
+    return "" if environ.get(STOP_LIVE_TRIAL_ENV) == "1" else STOP_UNQUALIFIED
+
+
 def build_recognizer(c: "SherpaConfig"):
     """Streaming transducer ASR recognizer, or ``None`` if no model configured.
 
@@ -199,8 +224,28 @@ def build_recognizer(c: "SherpaConfig"):
     signature. An explicitly selected model-specific hotword context instead
     fails closed when the installed runtime cannot accept it; otherwise an A/B
     could silently measure an un-biased recognizer."""
+    stop_mode = getattr(c, "asr_stop_confirmation", "")
+    stop_observer = getattr(c, "asr_stop_observer", "")
+    stop_block = getattr(c, "block_sec", .1)
+    if (type(stop_observer) is not str or stop_observer not in {"", "silero_raw_v4"}
+        or (stop_observer and (stop_mode != "complete_source_v1"
+                              or type(c.sample_rate) is not int or c.sample_rate != 16000
+                              or type(stop_block) not in (int, float) or stop_block != .1))):
+        raise ValueError("verified_stop_observer_recipe_invalid")
     if not c.asr_encoder:
         return None
+    if stop_mode:
+        if (stop_mode != "complete_source_v1" or c.provider != "cpu"
+            or c.resolved_asr_threads != 2 or c.asr_decoding_method != "modified_beam_search"
+            or c.asr_max_active_paths != 4 or c.asr_hotwords):
+            raise ValueError("verified_stop_streaming_recipe_invalid")
+        from ._qwen_assets import validate_giga_streaming_paths
+        validate_giga_streaming_paths({role: getattr(c, "asr_" + role)
+                                      for role in ("encoder", "decoder", "joiner", "tokens")})
+        if stop_observer:
+            from ._silero_raw_v4 import validate_raw_v4_model, validate_raw_v4_runtime
+            validate_raw_v4_model(c.vad_model)
+            validate_raw_v4_runtime()
     import sherpa_onnx
 
     kwargs = dict(
@@ -210,7 +255,7 @@ def build_recognizer(c: "SherpaConfig"):
         joiner=c.asr_joiner,
         num_threads=c.resolved_asr_threads,
         provider=c.provider,
-        sample_rate=c.sample_rate,
+        sample_rate=16000 if stop_mode else c.sample_rate,
         feature_dim=80,
         enable_endpoint_detection=True,
         decoding_method=c.asr_decoding_method,

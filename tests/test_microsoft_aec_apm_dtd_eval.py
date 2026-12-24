@@ -1239,15 +1239,42 @@ print(json.dumps(sorted(observed), separators=(",", ":")))
     assert completed.returncode == 0, completed.stderr
     assert completed.stderr == ""
     assert tuple(json.loads(completed.stdout)) == subject._EAGER_LOCAL_IMPORT_FILES
+    assert "always_on_agent/input_causes.py" in subject._EAGER_LOCAL_IMPORT_FILES
     assert subject._CLOSURE_FILES == tuple(
         sorted(
             (
                 *subject._EAGER_LOCAL_IMPORT_FILES,
+                *subject._STRICT_STOP_AUDIT_FILES,
                 "core/engines/_apm.py",
                 "requirements-remote.txt",
             )
         )
     )
+
+
+def test_lazy_stop_policy_bytes_remain_bound_in_full_audit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert set(subject._STRICT_STOP_AUDIT_FILES) == {
+        "always_on_agent/stop_admission.py",
+        "core/engines/_qwen_assets.py",
+        "core/engines/_sense_voice.py",
+        "core/engines/_sherpa_verified_stop.py",
+        "core/engines/_verified_stop.py",
+        "core/engines/_silero_raw_v4.py",
+        "core/engines/_raw_stop_source.py",
+    }
+    assert not set(subject._STRICT_STOP_AUDIT_FILES) & set(subject._EAGER_LOCAL_IMPORT_FILES)
+    for relative in subject._CLOSURE_FILES:
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"public source fixture")
+    monkeypatch.setattr(subject, "_REPO_ROOT", tmp_path)
+    for relative in subject._STRICT_STOP_AUDIT_FILES:
+        before = subject._execution_closure().sha256
+        path = tmp_path / relative
+        path.write_bytes(path.read_bytes() + b" changed policy")
+        assert subject._execution_closure().sha256 != before
 
 
 def test_cli_returns_success_after_committed_report_when_terminal_io_fails(

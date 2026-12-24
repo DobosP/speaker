@@ -116,6 +116,8 @@ _MAX_BPE_VOCAB_BYTES = 4 * 1024 * 1024
 _MAX_ENDPOINT_PROSODY_MODEL_BYTES = 16 * 1024 * 1024
 _EVALUATOR_SOURCE_FILES = (
     "always_on_agent/acoustic.py",
+    "always_on_agent/input_causes.py",
+    "always_on_agent/stop_admission.py",
     "core/asr_verifier.py",
     "core/audio_frontend.py",
     "core/config.py",
@@ -130,6 +132,12 @@ _EVALUATOR_SOURCE_FILES = (
     "core/engines/_endpoint_lease.py",
     "core/engines/_output_cleanup.py",
     "core/engines/_sherpa_models.py",
+    "core/engines/_qwen_assets.py",
+    "core/engines/_sense_voice.py",
+    "core/engines/_verified_stop.py",
+    "core/engines/_sherpa_verified_stop.py",
+    "core/engines/_silero_raw_v4.py",
+    "core/engines/_raw_stop_source.py",
     "core/engines/_semantic_hold.py",
     "core/engines/_sherpa_streaming_decode.py",
     "core/engines/_sherpa_streaming_decode_owner.py",
@@ -144,6 +152,22 @@ _EVALUATOR_SOURCE_FILES = (
     "tools/capture_replay/metrics.py",
     "tools/capture_replay/replay.py",
     "tools/capture_replay_eval.py",
+)
+# Full audit bindings include optional STOP policy code even in a legacy run.
+# Exact eager-import checks use the declared subset; they must not pretend lazy
+# modules were executed, or remove those modules from the audit fingerprint.
+_LAZY_VERIFIED_STOP_AUDIT_FILES = (
+    "always_on_agent/stop_admission.py",
+    "core/engines/_qwen_assets.py",
+    "core/engines/_sense_voice.py",
+    "core/engines/_verified_stop.py",
+    "core/engines/_sherpa_verified_stop.py",
+    "core/engines/_silero_raw_v4.py",
+    "core/engines/_raw_stop_source.py",
+)
+_EAGER_EVALUATOR_SOURCE_FILES = tuple(
+    path for path in _EVALUATOR_SOURCE_FILES
+    if path not in _LAZY_VERIFIED_STOP_AUDIT_FILES
 )
 _LOGICAL_TURN_SHADOW_SOURCE_FILES = (
     "always_on_agent/logical_turn.py",

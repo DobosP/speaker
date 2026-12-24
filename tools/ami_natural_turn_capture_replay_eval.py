@@ -106,6 +106,7 @@ _WRAPPER_SOURCE_FILES: Final = (
     "always_on_agent/event_bus.py",
     "always_on_agent/events.py",
     "always_on_agent/followups.py",
+    "always_on_agent/input_causes.py",
     "always_on_agent/memory.py",
     "always_on_agent/models.py",
     "always_on_agent/origin.py",
@@ -143,6 +144,14 @@ _NON_EAGER_GENERIC_SOURCE_FILES: Final = frozenset(
 _SOURCE_FILES: Final = tuple(
     sorted(
         (set(_WRAPPER_SOURCE_FILES) | set(capture_replay_eval._EVALUATOR_SOURCE_FILES))
+        - _NON_EAGER_GENERIC_SOURCE_FILES
+    )
+)
+# Import observation is narrower than the audited execution inventory. Optional
+# strict-STOP policy modules remain source-bound even before their lazy import.
+_EAGER_SOURCE_FILES: Final = tuple(
+    sorted(
+        (set(_WRAPPER_SOURCE_FILES) | set(capture_replay_eval._EAGER_EVALUATOR_SOURCE_FILES))
         - _NON_EAGER_GENERIC_SOURCE_FILES
     )
 )

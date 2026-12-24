@@ -11,7 +11,7 @@ from .models import IntentDecision, IntentKind, SpeechObservation
 from .text import detect_language, keywords, normalize_text
 
 
-_STOP_PHRASES = {
+_STOP_PHRASES = frozenset({
     "stop",
     "cancel",
     "cancel that",
@@ -22,7 +22,7 @@ _STOP_PHRASES = {
     "be quiet",
     "opreste",
     "anuleaza",
-}
+})
 _CONFIRM_PHRASES = {"yes", "confirm", "approve", "do it", "ok do it", "da", "confirma"}
 _DENY_PHRASES = {"no", "deny", "cancel command", "do not", "dont", "nu", "anuleaza comanda"}
 _WAKE_TERMS = {"assistant", "computer", "jarvis", "asistent"}

@@ -60,10 +60,27 @@ _FINAL_STT_PROFILE_SPECS = {
     "parakeet-faster-whisper": ("nemo_transducer", "faster_whisper", 1),
     "qwen-sensevoice-cpu": ("qwen_cpu", "sense_voice", 2),
     "qwen-parakeet-cpu": ("qwen_cpu", "parakeet_tdt_cpu", 2),
+    "qwen-sensevoice-cpu-v2": ("qwen_cpu", "sense_voice", 2),
+    "qwen-sensevoice-cpu-v3": ("qwen_cpu", "sense_voice", 2),
 }
 _FINAL_STT_PROFILE_EXTRA_FIELDS = {
     "qwen-sensevoice-cpu": {"asr_num_threads": 2},
     "qwen-parakeet-cpu": {"asr_num_threads": 2},
+    "qwen-sensevoice-cpu-v2": {
+        "provider": "cpu", "asr_num_threads": 2,
+        "asr_decoding_method": "modified_beam_search", "asr_max_active_paths": 4,
+        "asr_stop_confirmation": "complete_source_v1",
+    },
+    "qwen-sensevoice-cpu-v3": {
+        "provider": "cpu", "asr_num_threads": 2,
+        "asr_decoding_method": "modified_beam_search", "asr_max_active_paths": 4,
+        "asr_stop_confirmation": "complete_source_v1",
+        "asr_stop_observer": "silero_raw_v4",
+    },
+}
+_FINAL_STT_PROFILE_STREAM_PATHS = {
+    "qwen-sensevoice-cpu-v2": frozenset({"asr_encoder", "asr_decoder", "asr_joiner", "asr_tokens"}),
+    "qwen-sensevoice-cpu-v3": frozenset({"asr_encoder", "asr_decoder", "asr_joiner", "asr_tokens"}),
 }
 FINAL_STT_PROFILE_NAMES = tuple(_FINAL_STT_PROFILE_SPECS)
 _FINAL_STT_PROFILE_NAME_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
@@ -144,7 +161,8 @@ def _validate_final_stt_profile(name: str, profile: object) -> dict:
     if not isinstance(sherpa, dict):
         raise ValueError(f"final STT profile {name!r} sherpa must be an object")
     extra_policy = _FINAL_STT_PROFILE_EXTRA_FIELDS.get(name, {})
-    expected_fields = _FINAL_STT_SHERPA_FIELDS | set(extra_policy)
+    stream_paths = _FINAL_STT_PROFILE_STREAM_PATHS.get(name, frozenset())
+    expected_fields = _FINAL_STT_SHERPA_FIELDS | set(extra_policy) | stream_paths
     missing = sorted(expected_fields - set(sherpa))
     extra = sorted(set(sherpa) - expected_fields)
     if missing or extra:
@@ -161,6 +179,10 @@ def _validate_final_stt_profile(name: str, profile: object) -> dict:
         value = sherpa[key]
         if not isinstance(value, str) or "\x00" in value:
             raise ValueError(f"final STT profile {name!r} {key} must be a string")
+    for key in stream_paths:
+        value = sherpa[key]
+        if type(value) is not str or not value or "\x00" in value:
+            raise ValueError(f"final STT profile {name!r} {key} requires a local streaming path")
     for key in _FINAL_STT_BOOL_FIELDS:
         if not isinstance(sherpa[key], bool):
             raise ValueError(f"final STT profile {name!r} {key} must be boolean")
@@ -230,9 +252,9 @@ def _validate_final_stt_profile(name: str, profile: object) -> dict:
         "asr_final_preroll_sec": 0.8,
         "asr_final_verifier_cpu_threads": expected_threads,
     }
-    for key in extra_policy:
-        if type(sherpa[key]) is not int:
-            raise ValueError(f"final STT profile {name!r} {key} must be an integer")
+    for key, expected in extra_policy.items():
+        if type(sherpa[key]) is not type(expected):
+            raise ValueError(f"final STT profile {name!r} {key} has an invalid policy type")
     fixed_policy.update(extra_policy)
     for key, expected in fixed_policy.items():
         if sherpa[key] != expected:
@@ -280,7 +302,20 @@ def apply_final_stt_profile(
         for profile_name, value in profiles.items()
     }
     selected = validated[name]
-    effective = deep_merge(config, {"sherpa": dict(selected["sherpa"])})
+    selected_fields = dict(selected["sherpa"])
+    # STOP settings cannot leak from a previously applied v2/v3 recipe into
+    # another profile whose metadata does not declare them.
+    for stop_field in ("asr_stop_confirmation", "asr_stop_observer"):
+        if stop_field not in selected_fields and stop_field in (config.get("sherpa") or {}):
+            selected_fields[stop_field] = ""
+    effective = deep_merge(config, {"sherpa": selected_fields})
+    if selected_fields.get("asr_stop_observer") == "silero_raw_v4":
+        rate = effective["sherpa"].get("sample_rate", 16000)
+        if type(rate) is not int or rate != 16000:
+            raise ValueError("raw STOP observer requires the existing logical 16000 Hz domain")
+        block = effective["sherpa"].get("block_sec", .1)
+        if type(block) not in (int, float) or block != .1:
+            raise ValueError("raw STOP observer requires the existing 100 ms capture blocks")
     metadata = FinalSttProfileMetadata(
         name=name,
         sha256=_canonical_profile_sha256(selected),
@@ -328,6 +363,59 @@ def add_qwen_parakeet_profile(
     """Add the optional stronger-voter CPU profile, preserving all other entries."""
     return _add_qwen_cpu_profile(config, name="qwen-parakeet-cpu", verifier="parakeet_tdt_cpu",
                                  qwen_model_dir=qwen_model_dir, verifier_model_dir=parakeet_model_dir)
+
+
+
+def _add_qwen_complete_stop_profile(
+    config: dict, *, qwen_model_dir: str, sense_voice_dir: str, streaming_model_dir: str, name: str,
+) -> dict:
+    """Add one explicit complete-source recipe; preserve every selected/default value."""
+    import copy
+    from pathlib import Path
+    from .engines._qwen_assets import GIGA_STREAMING_FILES
+
+    for value in (qwen_model_dir, sense_voice_dir, streaming_model_dir):
+        if type(value) is not str or not value or "\x00" in value:
+            raise ValueError("verified STOP profile requires local model directories")
+    if name not in {"qwen-sensevoice-cpu-v2", "qwen-sensevoice-cpu-v3"}:
+        raise ValueError("unsupported complete-source CPU profile")
+    effective = copy.deepcopy(config)
+    profiles = effective.get("final_stt_profiles")
+    if not isinstance(profiles, dict):
+        raise ValueError("verified STOP setup requires the complete legacy profile map")
+    profiles.pop(name, None)
+    apply_final_stt_profile(effective, "sense-voice")
+    profile = copy.deepcopy(profiles["parakeet-faster-whisper"])
+    profile["sherpa"].update(
+        asr_final_backend="qwen_cpu", asr_final_model=qwen_model_dir,
+        asr_final_tokens="", asr_final_decoder="", asr_final_joiner="",
+        asr_final_verifier_backend="sense_voice", asr_final_verifier_model=sense_voice_dir,
+        asr_final_verifier_cpu_threads=2,
+        **_FINAL_STT_PROFILE_EXTRA_FIELDS[name],
+    )
+    for role, (filename, _size, _checksum) in GIGA_STREAMING_FILES.items():
+        profile["sherpa"]["asr_" + role] = str(Path(streaming_model_dir) / filename)
+    _validate_final_stt_profile(name, profile)
+    profiles[name] = profile
+    return effective
+
+
+def add_qwen_verified_stop_profile(
+    config: dict, *, qwen_model_dir: str, sense_voice_dir: str, streaming_model_dir: str,
+) -> dict:
+    """Retain the explicit v2 recipe and every existing selection."""
+    return _add_qwen_complete_stop_profile(config, qwen_model_dir=qwen_model_dir,
+        sense_voice_dir=sense_voice_dir, streaming_model_dir=streaming_model_dir,
+        name="qwen-sensevoice-cpu-v2")
+
+
+def add_qwen_raw_stop_profile(
+    config: dict, *, qwen_model_dir: str, sense_voice_dir: str, streaming_model_dir: str,
+) -> dict:
+    """Add opt-in raw-onset v3 without changing any selected/default value."""
+    return _add_qwen_complete_stop_profile(config, qwen_model_dir=qwen_model_dir,
+        sense_voice_dir=sense_voice_dir, streaming_model_dir=streaming_model_dir,
+        name="qwen-sensevoice-cpu-v3")
 
 
 def apply_no_speaker_enrollment(config: dict) -> dict:

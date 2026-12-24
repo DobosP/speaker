@@ -81,6 +81,8 @@ def test_every_event_kind_has_an_explicit_mailbox_policy():
     }
     data = {
         EventKind.STT_PARTIAL,
+        EventKind.STT_OBSERVATION,
+        EventKind.STOP_APPLIED,
         EventKind.AMBIENT_TRANSCRIPT,
         EventKind.SPEECH_OBSERVATION,
         EventKind.INTENT_DECISION,

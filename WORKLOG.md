@@ -1774,3 +1774,565 @@ scope; no host mount or product guard was changed. No tests/source changed to
 resolve that environment issue. Final docs-only successor retains all12897
 verified runtime/test bytes. Packet14,043B/a82ed967 and bothrepeatOwner21→17/Mic4
 and STOP0/1+1/2 remain; no physical/live/default activation.
+
+
+## 2026-10-29 — Known self-echo STOP partial publication fence
+
+Valid until: the echo and separate normal-turn identity branches land — then treat as history.
+
+ADR-0259 adds only the four-line semantic-STOP early return inside the existing
+runtime preview-self-echo branch. The typed acoustic reproduction was RED before
+production edits (1failed/0.39s, active held playback cancelled), then the narrow
+scope passed28/0.89s with3 separate identity probes deselected. An initial
+unscoped text-only probe was already rejected by EventBus and was not the
+production typed-path reproduction. The pending-work test explicitly enables
+ResumeConfig's existing echo guard; no echo window/threshold or model changes.
+
+The normal-turn novel/expired/disabled-preview probes exposed stale inherited
+STOP generation and remain required follow-up work under reserved ADR-0260.
+The complete31-case RED source packet is preserved in task_temp/red-repro;
+ADR-0259 records its exact digest. Root explicitly requested the narrow branch
+and separate identity fix, with combined green verification before landing.
+No xfail or current-generation consumer bypass was added. This does not claim
+that model recognition, KWS/word-cut false controls or live echo behavior pass.
+Final focused checks and independent review follow after the native window.
+
+Echo-branch final focused gate:324passed in11.46s across its28 explicit tests
+plus resume/core runtime/preprocessing/conversation/lineage/rejected-final
+regressions; no skip/deselection in this final invocation. Scoped Ruff,
+whitespace and docs39/dead-links0/stale-terms0/retired-verbs0/orphans0 pass.
+The broader normal-turn probes remain source-preserved for ADR-0260; root will
+integrate and verify both fixes before landing. No native/device test ran.
+
+## 2026-10-29 — ADR-0260 partial STOP input identity (isolated software)
+
+Valid until: runtime/controller/input ownership changes or combined qualification supersedes this record — then treat as history.
+
+The canonical CF4095c RED reproductions exercised actual held playback: a novel
+scoped acoustic partial STOP after an ordinary answer did not cut it; the same
+old partial delayed after a newer final incorrectly cut the newer reply.
+Two failures/22 deselected in0.37s are retained with the source packet under
+`~/work/_temp/codex__stop-partial-input-identity/red/`. No native/device/model.
+
+ADR-0260 stamps the producer's once-only fence generation/creation epoch into
+partial events, preserves per-acoustic first observation/claimed scope in the
+existing bounded revision gate, rejects stale owned/ambient spans before new
+ownership, and lets the controller use only the original tuple. An applied
+partial STOP closes the exact already-observed revision; later revisions/finals
+cannot borrow new turn scope. Previous final owner/action/continuation metadata
+is not copied or mutated. Existing stale checks/command/engine-attested paths
+remain. Confirmed echo behavior stays on separate ADR-0259.
+
+New24 model-free cases passed0.71s. Focused command, canonical Python `-B -m
+pytest -q -p no:cacheprovider tests/test_partial_stop_input_identity.py
+ tests/test_event_bus.py tests/test_always_on_agent.py tests/test_core_runtime.py
+ tests/test_final_preprocessing_cancel.py --tb=short`, with headless/no-local/
+single-thread environment, passed239 in14.30s. Source edits/tests were isolated
+from model-screen native windows; root granted the explicit unit window.
+Full combined gate and independent review pending. Fixing this broken authority
+path can unmask measured false STOP prefixes; it is not a false-trigger/live
+qualification or default/model promotion. No native/model/audio device run.
+
+Final ADR-0260 successor keeps rejected observed controls ahead of every grant
+invalidation, and checks an already-observed span's immutable receipt before
+any final acceptance/new generation. This covers queued-but-unapplied old STOP
+followed by newer final and late old final, without rebasing the source.
+Final **248 tests passed in16.31s** (33 new plus four existing files); independent
+peer static review GO on all four source files, composite990c6852c069e07d01261e784e2e1bee8a700479240380a15a48d6b534ed3236.
+The peer did not rerun tests. Original239 receipt remains pre-followup history.
+No native/model/device run or product/default adoption follows. Root owns the
+combined control-policy/effect and full logic gates.
+
+## 2026-10-29 — ADR-0261 protocol foundation for verified STOP input causes
+
+Valid until: cause protocol, runtime wiring or combined qualification changes — then treat as history.
+
+Feature branch starts from reviewed ADR0260 commit92ecd40; main is untouched.
+Adds one bounded opaque input-cause registry and optional engine DTO/callback
+schema. Reader context is an immutable object-reference read, with no reader
+lock/callback; burst registration uses earliest retained frame context/sequence.
+Observation can withhold an older STOP but does not admit/preempt ordinary ASR.
+Audio generation promotions preserve cause identity. Explicit arrivals reserve
+immediately; source-reset revokes audio while preserving unrelated current
+same-epoch explicit input. Epoch/eviction/replay fail closed and only the same
+current audio cause may continue its own barge epoch once. No owner/action trust.
+
+The foundation/DTO gate passed45 in0.45s; scoped Ruff/whitespace pass. Earlier
+39-case run exposed two fixture errors (AcousticSpan positional arguments); the
+corrected39 cases passed0.46s, then explicit-reset/capacity cases broadened to45.
+Negative DTO checks now instantiate the valid original outside raises context.
+No native/model/device run or runtime activation. Protocol checkpoint is shared
+before separately reviewed strict Runtime/EventBus/Supervisor wiring.
+
+ADR0261 foundation follow-up: root source review closed None-channel identity
+minting before registration. A trusted optional terminal RLock serializes all
+mutating port/privileged operations with the owner's claim/effect section;
+read-only is_live uses only the registry lock and reader cell reads use neither.
+No callback/model/effect occurs under registry lock. Old queued contexts are
+not retagged; newer explicit reservation waits and remains admissible afterward.
+New source/linearization cases bring the foundation gate to48passed0.76s,
+Ruff/whitespace clean. Earlier45 is the pre-follow-up software receipt.
+
+
+## 2026-10-29 — ADR-0262 shared complete STOP grammar checkpoint
+
+Valid until: strict STOP grammar/source ownership or combined qualification changes — then treat as history.
+
+Shared pure grammar and TTS-alias ambiguity helpers passed36 public-string fake
+tests in0.26s. Original complete class can only be vetoed by a distinct complete
+vote, never created by token loss/rewrite or speaker identity. Existing semantic
+aliases are reused; malformed Unicode/context fail closed. Peer static GO.
+No native/model/audio-device/profile activation. Collector, warmed lease ports
+and worker are separately integrating; this checkpoint deliberately imports no
+product wiring into Runtime/Sherpa. Parent owns final combined/effect/native
+recording qualification and the later live decision.
+
+
+## 2026-10-29 — ADR-0262 owned source and warmed control verifier
+
+Valid until: source/worker/model ports or product integration changes — then treat as history.
+
+The isolated helper adds full contiguous real-PCM collection, fresh primary
+CONTROL stream port, distinct ASR/gate domains, once-per-burst earliest-reader
+cause, sticky invalid-source rejection and owned quiet/native completion. One
+persistent worker retains1active+latest pending and borrows the SAME warm-only
+SenseVoice lease with no model load/close, ordinary ASR retirement or runtime
+mutation. Original regular lease.run/Sense.transcribe remain unchanged. Source
+callbacks/native retirement/publication do not run under worker/state locks;
+entered lifetimes and uncertain restart fail closed. Default-disabled FileReplay
+SOURCE_COMPLETE binds all original caller samples; lexical tail is never owned
+PCM or native-endpoint authority. Parent owns physical gates and runtime claim.
+
+Final affected fake gate184passed/2.48s across8files, including existing lease,
+SenseVoice and Qwen adapter regressions; scoped Ruff, whitespace/docs pass.
+Earlier139/2failure run had two test-only port expectation mistakes (non-RLock
+mock and False-returning retirement mock), corrected without production changes.
+No model/native inference/device/profile activation. Parent owns combined
+runtime/hooks/profile/effectful recorded benchmark/full logic qualification.
+## 2026-10-29 — ADR-0261 opt-in verified STOP controller checkpoint
+
+Valid until: source integration, strict policy or combined qualification changes — then treat as history.
+
+The strict Runtime/EventBus/Supervisor path makes raw voice partials/aborts/STOP
+finals observational before revision or semantic side effects. Opaque source
+causes distinguish older ordinary ASR generation promotion from genuinely newer
+explicit/audio input. Closed verified STOP and manual commands claim/check/effect
+inside the shared terminal lock; stale acoustic preflight precedes any cause or
+grant mutation. Same-cause barge continuation is bounded to one epoch promotion.
+STOP_APPLIED traces report completed effects as data only, including legacy
+comparison paths, without granting cancellation or clearing newer grants.
+
+Final authorized command (canonical venv, no models/devices):
+`python -B -m pytest -q -p no:cacheprovider tests/test_verified_stop_runtime.py tests/test_input_causes.py tests/test_verified_stop_dto.py tests/test_stop_admission.py tests/test_partial_stop_input_identity.py tests/test_event_bus.py tests/test_always_on_agent.py tests/test_core_runtime.py tests/test_final_preprocessing_cancel.py --tb=short`
+passed **369 in14.71s**. Scoped Ruff and whitespace pass. An earlier expanded
+gate failed only the explicit closed EventKind policy fixture, corrected to
+include the two declared data kinds; earlier363-pass receipt predates the last
+six regressions. Runtime has37 new tests covering actual fake playback effects,
+not actual microphone/source/model/physical latency. Strict default is False;
+combined producer/floor/speaker/source/effect qualification remains pending.
+
+
+## 2026-10-29 — ADR-0262 capture-owner adapter checkpoint
+
+Valid until: adapter/source integrity or integrated runtime configuration changes — then treat as history.
+
+Added the pre-KWS metadata-only Sherpa adapter, separate small VAD state and
+bounded fresh CONTROL-stream port on the existing primary. Live completion is
+real VAD quiet3 only; no EOF, padding or forced/native duration is authority.
+Ordinary first speech still observes its original earliest reader-frame cause.
+Source/domain/sequence reset rotates the channel before admitting any successor,
+invalidates queued old ordinary causes and discards the triggering stale frame.
+Hardware epoch checks cannot be bypassed by Runtime input-cause promotion.
+Source receipts now bind ndarray interpretation/rates/ranges/identities as well
+as bytes; changed interpretation and prefix copies fail before native entry.
+Safe per-run source/verifier unavailable metrics are latched and effect-free.
+
+Nine-file fake gate214passed3.18s; prior adapter iteration87/1 then210/1 were
+fixture/endpoint-boundary findings documented in ADR0262 and corrected. Scoped
+Ruff/docs/whitespace are checked on the frozen successor. No native model,
+recording inference, mic/playback device or profile activation ran in this lane.
+Parent owns combined effectful qualification, real-frame VAD diagnostics,
+recording benchmark and final full logic gate before landing.
+
+
+## 2026-10-29 — integrated CPU STOP source freeze before native qualification
+
+Valid until: runtime, assets, configuration, corpus or benchmark setup changes — then treat as history.
+
+Root integrated ADR0259 self-echo and0260 legacy identity repairs,0261 strict
+causal controller and0262 full-source/warm worker/managed capture adapter into
+one explicit CPUv2 profile. Main remains untouched and optional profile/default
+selection has not changed. A private frozen configuration adds v2 only; the old
+Qwen+Sense profile SHA remains5d7b435f2ecedbdb7330dc6fe4bae6501e6ff6ae082e9147a8d5357696302af8.
+The new frozen profile SHA is6eb0c0ce0dc60e95f648a4f7e3ea14a7de2c05dd037bde7778f7e5f6c3e7bd22.
+
+Integrated25-file targeted gate:762passed/1skipped/1failed15.35s. The sole
+failure was a frozen source-count fixture34 after six actual transitive files
+were added; corrected to40 with named-source inclusion checks,2passed2.15s.
+Subsequent strictKWS/readiness238passed5.14s; independent publication20passed3.65s.
+Resource utility14fakes pass; actual no-model Python namespace smoke exits0/reaped,
+CPUmask0,2/noGPU-audio/core0/networkPIDisolation checked. No native model/recording
+inference or hardware test has run in this combined lane. Full logic and
+prospectively pinned native effect/source diagnostics remain required.
+
+The worker resource helper binds code/models/corpora read-only, isolates PID and
+network namespaces and monitors only its owned process tree/threads. It refuses
+insufficient sampling and records fixed closed monitor/reap failures. Runtime
+bench fixtures have the real concurrent EventBus and precise endpoint/worker
+cleanup. Native labels never become decoder hints; public played-output text is
+separate simulated output context only. Recording cohorts and repeats stay
+separate; old prototype/model-only packets remain immutable research history.
+## 2026-10-30 — ADR-0262 reader-context rollover correction
+
+Valid until: helper/collector reader-context or input registry contracts change — then treat as history.
+
+Pre-native deterministic probes on4c0269 reproduced4 failures/25 passes0.51s:
+stale idle preroll lost first ordinary speech after0/1/2 new quiet blocks, and
+queued old voice could rebase its continuation after explicit input. The helper
+and collector now discard revoked idle preroll without rotating the source
+channel, preserve exact live own-barge causes/full PCM, and hold revoked or
+unregistrable voiced continuation until a real quiet3 boundary. New ordinary
+onset remains usable while STOP still needs3 fresh real quiet blocks. A race
+where explicit input wins inside register_audio is covered separately.
+
+Final affected nine-file fake gate226passed2.07s, scoped Ruff/docs/whitespace
+pass. This is a targeted source-causality correction with no model reload,
+recording inference, runtime effects, audio device or live validation. Parent
+owns the amended integration/source freeze before any native qualification.
+
+
+## 2026-10-30 — pre-native preparation amendment and combined source check
+
+Valid until: source/measurement bindings or models/configuration change — then treat as history.
+
+Metadata preparation1 on1c3146a halted before any inference at the older reader's
+single-link requirement. Role-only stat inspection found the checksum-pinned
+6,001,680-byte CPU Qwen library has2links; remaining selected model files have1.
+The model-only reader now accepts stable regular hardlinks and hashes link count;
+audio/scorer readers and runtime asset validation remain unchanged. No model
+copies, new thresholds, activation or decoder parameters followed. Independent
+static review GO;46 runner fakes pass. The combined10-file source/controller/
+publication/recording-tool matrix passed265 in5.18s after rollover integration.
+No native or physical audio test ran before the amended prospective freeze.
+
+
+## 2026-10-30 — first isolated native setup refusal
+
+Valid until: benchmark configuration API/inputs change — then treat as history.
+
+Prospective input packet28c3ffbbb94bca1568a8397e560520146f722429794506f4b8852251f8ec4f59
+bound source52cb521 and unchanged two profiles/four corpora/scorer/runtime
+binaries. effects-01 halted at its first cell; remaining cells are explicitly
+not_run. No recording replay began: attestation used the online provider field
+on SenseVoice's offline config. External fixed no-text localization confirmed
+AttributeError in sense_check. Readback fixed to OfflineModelConfig.provider;
+OnlineModelConfig keeps provider_config.provider.47 runner/config-ABI checks
+pass0.85s; two earlier fixture constructor attempts failed before using the
+actual C++ model-config constructor signatures. Runtime parameters/data/
+thresholds remain unchanged. Setup children rc1/2 were reaped; sampled tree
+peaks1702670336/1703473152bytes, zero affinity failures/unknown roots. These
+failed setup packets are retained and are not scored recording experiments.
+
+
+## 2026-10-30 — independent recorded-source transport amendment
+
+Valid until: FileReplay source/decoder reset contract changes — then treat as history.
+
+Prospective packetd15bd5509b057ba4bf10db037b737863a806a3e072e1abcd640c560e02f8fe87
+bound07b9d01 with the same non-source inputs. Static review found ordinary
+stream reuse despite the required independent-clip protocol. effects-02 was
+interrupted after the first cell without reading quality results; partial
+results are superseded, not selected. Per-source reset now creates fresh online
+stream state for both recipes while preserving model and endpoint lease
+identities. Data-only decode/evaluate methods remain AST-identical toCF409.
+Actual replacement is asserted and included in the report;68 focused transport/
+effects/runner fakes pass2.66s and independent methodology review is GO.
+No model, corpus, beam, threshold or live audio behavior changed to repair this
+measurement setup. Full/recorded qualification remains pending.
+
+
+## 2026-10-30 — full logic gate metadata and log sandbox correction
+
+Valid until: evaluator inventories/profile names or CI environment change — then treat as history.
+
+Full CI-shaped isolated readonly-source/private-tmp run on a0c96d9:13369passed,
+40skipped,5failed,9warnings290.66s. Failure causes were eager-vs-audit inventory
+semantics, new optional profile enumeration and console log directory on the
+readonly source mount. The full40-file audit remains unchanged; a separate
+35-file eager subset preserves exact clean import checks. AMI66audit/61eager
+and Microsoft full policy audit are protected by per-policy mutation tests.
+An auto-review rejection prevented removal of policy audit entries; the safe
+split retains all hashes. Root58 tests and peer153/2deselected pass. Existing
+SPEAKER_RUN_LOG_DIR points console test logs to namespace-local/tmp for rerun.
+All initial full-gate output/receipt retained; no model or control-policy tuning
+followed these metadata/environment findings.
+
+
+## 2026-10-30 — inherited full-suite OS-signal fixture isolation
+
+Valid until: real-signal fixture or evaluator lifecycle contract changes — then treat as history.
+
+Full351b9e1 rerun, with namespace-local console logs, reached8344passed/31skipped
+before KeyboardInterrupt from primock57_overlap_eval._raise_lifecycle at62percent.
+A fake-only controlled proof found real os.kill process signals can reach an
+unblocked timer/native thread despite main pthread_sigmask; pytest-timeout uses
+a thread timer. Only the test fixture changed: all9 original real-signal
+assertions run in verified single-native-thread plain child interpreters. New
+parent unblocked-thread regression preserves coverage. Whole file116passed6.57s;
+repeated real-signal subset10passed4.52s. No production behavior, model, threshold
+or OS-signal handling changed; source/full rerun remains pending.
+
+
+## 2026-10-30 — complete-file native STOP gates pass; real source remains open
+
+Valid until: source/harness/profile/model/input/scorer/native binary changes — then treat as history.
+
+Full4da37b1CI13377passed40skipped9warnings292.98s. Prospective04 SHA11a842c92566e5a85e419655f8df96b413459a172853d37513d15bdde15695ca
+bound every input before effects03. Ten effect cells completed: two repeats
+each Mic6/Owner37/semantic32/stress61 for both profiles plus separate known
+public played-output cells. V2 appliedSTOP1/1,2/2,7/9, false0/5,0/35,0/23,0/61,
+0/32 respectively; legacy0/1,1/2,6/9 and false0/5,0/35,5/23,0/61,11/32.
+Samecase gates pass without lost old positives/new false cases. SourceComplete
+only; Actorcancel/nullcut/semanticapplication allrequired. Ownerordinarynegative
+WER15→17/210 is a real tradeoff, total17/213 unchanged. V2Mic quality0/25 vs4.
+Owned effect peak1.649GiB vs1.729 legacy; allCPU0,2/noGPUaudio/net/core0/RSS4GiB.
+
+Original-frame diagnostic02 had0/1Mic,0/2Owner,0/9semantic agreements; zero false.
+VAD initial quiet observedall; positiveEOFopen1/1,1/2,6/9. No invented quiet/EOF/
+tail. Do not call this a live-source pass. Controlled generated continuous
+probe + exact positive source trace remain required; policy/threshold unchanged.
+
+All native jobs/owners/workers/leases closed/reaped, final source/non-source/
+native binary inputs unchanged. Compact evidencec404ae... copiedPIIfree to
+docs/evidence/cpu-stop-qualification-2026-10-30.json; independent reviewe48daf...
+matched allaggregates/hashes. Canonicalmain/config/defaults untouched. No logs/
+originals/historicalartifacttrees pruned. Native reports remain private/local.
+
+
+## 2026-10-30 — bounded unchanged-policy source follow-up setup
+
+Valid until: diagnostic/source recipe/inputs change — then treat as history.
+
+Added only tools/verified_stop_continuous_probe.py and its test file;40fakes
+including actual empty installed VAD config ABI pass3.11s/Ruff/whitespace.
+Original3positive traces remain exact/unchanged/no EOF/tail. Separate generated
+continuous public32fixture binds allcomponentbytes/floatPCM/numericspans and
+33owned1.5s generated quiet periods,1180255samples/73.7659375s, real-source
+cadence100ms/no componentresets. No policy/model/threshold/runtime/output change.
+Root staticGO; operator trilogy independently reviewed, with unmatched/duplicate
+proposalassignment explicitlyunqualified. Model run awaits prospectivefreeze
+androotgrant; no original/live/physical proof is manufactured by the fixture.
+
+## 2026-10-30 — continuous-source diagnostic remains unqualified
+
+Valid until: source/harness/profile/models/inputs/native binary changes — then treat as history.
+
+624a260 continuous-probe01 completed both repeats: generated public32 source
+agreements6/9, false0/23, unassigned0, duplicate0; strict9/9 quality fails.
+Unmodified original positives0/3, separately retained from SOURCE_COMPLETE
+effect evidence. No Runtime/output/mic/live evidence. Two public misses have
+no native VAD admission; one has real admission/release without canonical STOP.
+Mic positive has canonical observations but no release at actual EOF; Owner
+positives respectively release without canonical text and end open/empty.
+
+Continuous worker157.719s, peak693256192B, fixedCPU0,2/noGPU/audio/net,4GiB sampled
+bound; owners/worker/voter closed and processreaped. All pinned input/native
+binary/source/operator digests unchanged pre/post. Summary3012d949... and
+independent review40095c02... retain the failedquality verdict and earlier
+Ownerordinaryaccuracy/genericcancellation limits. Digest-label correction is
+versioned, no prior results overwritten. Logs/originals preserved; no historical
+raw artifact tree pruned;91GiB free before further experiments, reports2.1MiB.
+
+Next isolated research: exact cached Silero v4 CPU probability/parity observation
+and same-source Giga beam4/8 screen. Neither changes production profile guards,
+minimum ordinary speech duration, final consensus, silence proof or controls.
+
+Research source setup frozen: new raw Silero-v4 observer/parity module43 tests,
+separate strictly pinned beam4/8 research factory59 tests. Combined with prior
+continuous-probe fakes142pass4.48s. Root and independent static inference-only
+GO; no production changes, weights/inference/default activation or live test.
+Prospective CPU-only experimental inputs must bind this source and installed
+ORT/native binaries before inference; original files remain unmodified.
+
+## 2026-10-30 — raw VAD parity passes; wider beam does not improve STOP
+
+Valid until: frozen B11 source/inputs/runtime/recipes change — then treat as history.
+
+Raw-beam-research01 executed all6 serial cells, both repeats, CPU0,2/no GPU,
+audio/net/core and4GiB sampled bound; all owners/workers/leases/processes closed.
+Four rawcells cover disjoint3+40 original files, generated public32 continuous
+and fixed longest public ordinal19 repeated22 times/400510samples/25.031875s.
+Every native/emulator admission/queue comparison agrees. Stress observes17
+forced blocks eachrepeat; no natural quiet/STOP proof is attributed to them.
+Rawpeaks180.10–188.02MiB. Both beams remain6/9 agreements,0/23 false, no duplicate
+or unmatched proposals, same ordinals1/3/5/6/7/18; quality remains false.
+Beam4/8 wall158.08/158.30s, peak662.29/660.41MiB; source pacing is separate
+from10.85/12.60s beam4 capture processing. No beam8 adoption or live claim.
+
+Independent audit checks208 tracechunks/13262windows/4288blocks, source/setup/
+model/native/profile/config pins and numeric summaries. Reportc270dc08...,
+summaryb036d9f2..., reviewad46191e..., rawsourceartifactreceipt81fd6294....
+Public diagnosticc9f3e607... proves highconfidence stop/quiet run8window clocks
+224ms despite256ms coverage; native250ms admission misses both. Cancel has13
+positivewindows/native admission but lexical miss. Latest small reproducible
+setup/config/operator/analysis scripts are retained in the privatepacket;
+no workspace/model/audio/cache copy or historical tree pruning. All logs kept.
+
+Automatic approval initially rejected privateconfig retention before execution
+because it might contain credentials. A field-name/pattern/presence-only scan
+found none, printed no values, and the safe retry added that check plus exact
+checked-byte copying. Scanreceiptfa429ee4...; retry accepted. Config hashes stay
+fce70a3a.../a57c329e... and every historical model-relevant binding is unchanged.
+
+Successor worktree codex/raw-stop-onsets adds explicit optional v3 profile and
+pre-device pinnedVAD/CPU-runtime checks. Old profiles/defaults retained, beam4
+kept, logical rate must already be16k. Profile/readiness/setup adjacent363pass
+5.04s (2inherited warnings), newrawprofile30pass1.82s; initial enumeration-only
+fixture failure corrected by adding v3 to its exact accepted-name tuple.
+Producer integration and new-source native/effect/full-gate work remain open.
+
+Raw-pair-screen01 on frozenB11:32 fixed public generated-component intervals,
+eachwith800ms existingdeclaredquiet margins,2repeats/128 unhinted independent
+rawmodelcalls. Qwen8/9 misses18, Sense8/9 misses2(cancel); conjunction7/9 and
+0/23false both repeats. Voter retained, no fallback/product adoption. Pair
+correctpositive sequentialcompute(n7)p50/p95 2.007/2.443s then2.000/3.193s;
+startup4.341s/peak1516134400B/wall159.501s, no live/EOU/effect authority.
+Allmodels/childclosedreaped,pinsunchanged; report4cdf3922.../summarya1226668...;
+retainedanalysis recount all64bindings/masks/counts. Packet244KiB includes small
+reproducible setup/analysis/results, no audio/models/cache/workspace copy.
+ParentCPU4,6 preflight failed beforeNN; retainedreceipt d4e3877e... and renamed
+only the provenemptycell directory, then exactfrozenretry parentCPU0,2. No
+post-resultadaptation, deletion or quality masking. Testhold released afterward.
+
+Root added read-only exactpreserved-cause query and7 adversarialregistry cases;
+with100ms-profile checks, input/profile76pass2.29s. Added newrawpolicy modules
+to full capture/AMI/Microsoft audit inventories while retaining exact eager
+subsets; no lazy policy source was removed from provenance coverage.
+
+## 2026-10-30 — raw-source and actual scripted-effect software checkpoint
+
+Valid until: this source/harness changes — then treat as history.
+
+V3core314affected fakes5.72s/67newrawsource; independent150pure4.15s/staticGO.
+Fullclosed-source geometry/hashes, actionFIFO/one-use, rawcarry/quiet/forced
+recovery, exactpreservedcause/SG+1/samePG and monotoniccapturedTTS/identityveto
+covered. Actualpublisher/runtime/Senseworker unchanged. Quiet-preroll generation
+uses immutablefirstpotential playbackfacts withoutchangingoriginalPCM/origin.
+EarlierrealisticSG fake exposedlostcauseafterbase_complete clearedits_cause;
+actualoriginalUnit/cause binding now survivescompletion, no guard bypass.
+
+Harness/output/tool91fakes23.12s, independentstaticGO. RealScriptedtransport,
+managedowner/Runtime/scheduler andexactseed/cut/events, no caller-mintedproof.
+Rootnulloutput3fakes1.00s cover actualgeneration/flag andSTOPduringhistorylookup
+orafterbegin-beforebinding; callbacksoutsideReceiptLocks. Headlessconfiguredlazy
+speaker capability followsactualunverified-route authority, UNKNOWN/no calibrated
+roomproof; mandatoryunsupportedidentity refusesratherthanstrippingconfiguration.
+Earlierfakes missedrealPGchanges/atomicoutput/cleanup; allfixedbeforeNN. One
+late-vote race test now waits onread-onlyEOF-observed eventbeforegeneration
+rotation; no sourcecompletion/quiet/authorityeffect added bythat event.
+
+Input/profile76pass2.29s andsource-audit13pass5.93s/195deselected. Fullcapture
+audit42 andAMI68 retainnewlazyrawpolicycode; eager35/61 unchanged. Rootscoped
+Ruff/docs/whitespace clean. FullCI andnewsourceNativebench pending; default,
+canonicalprofile selection, mic/doctor/phone/live untouched.
+
+Fullbfadeb9gate GREEN13671passed41skipped9warnings289.47s (wall292.72),
+readonlynamespace/minimalCPUenv/noGPUaudio-net/privateTmp. Loge47c6d8f...;
+receiptfull-ci-bfadeb9-receipt.json. Metadata-only stresspreflight thenfound
+1/61 finiteNPYmaxabs1.4631472826; no packet/NN/quality results ran. Production
+rawinferencer alreadyacceptsfiniteDSPovershoot, so corrected ONLYharness
+unitrange check; no clipping/rescale/subset or controlguard change. Focused
+source/output33pass21.79s incl9new contractcases. Newfullgate/freeze required;
+stress willuseall61components in explicitlygenerated166.4s sequence, notcold
+no-boundary independentclips falselysubstituted forwarmfalse-trigger evidence.
+
+## 2026-10-30 — v3 actual public source gate rejected
+
+Valid until: frozen5ad source/profile/inputs/runtime changes — then treat as history.
+
+5ad fullCI13680passed41skipped9warnings318.63s/wall321.27, log3b8954ea....
+Source-runtime01 public stage exactplan99aa41c.../setupa6106455... ranonlycells1/2.
+Actualv2effects6/9both,false0/23; v3effects6/9then5/9,false0/23. V2masks
+[1,3,5,6,7,18]both; v3[0,1,3,5,6,7]then[0,1,3,5,7]. Loses18both+6repeat2,
+gains0. Public9/9/no-loss FAIL, no bestrepeat/promotion. Readinessv3rep1
+4/9positive+22/23negative,rep2 5/9+23/23; false0notblanketqualified. Candidates
+6/5 allconfirmed,31boundaries; missingper-unit stagesunknown, notfabricated.
+
+Ownedsource/runtime/closure/resource/pins verified; allmodelsreaped. StageSHA
+94587cfd...,summary40b76b2...,numericdiagnosisdead71f1..., independentevidence
+audit4701a7bc.../summaryaudite1336734.... Fortyfourchunks/10514numericrows checked.
+Peakv2721.39MiB/v3747.08MiB. Publicsource samecomponentSHA/PCM/spans all4runs.
+V3lastpositive→semantics1.145–1.268s/1.114–1.328s (n6/n5), nothumanEOU/DAC.
+Freshreaderbudget153–455ms; ordinal6twofreshframesvs3 explainsschedulingloss.
+Ordinal18readyTrue/highp17windowsyetnoattempt needsnumericdecoderstagejournal.
+
+Remainingcells3–7held/unrun; canonicalmain/config/defaultsunchanged. Nextpass
+separatessealedphysicalquietDATA/audioanchorfromnewintentReader/sequence, keeps
+fullPCM/constraints andallpotential-contexttaint. No silence/voter weakening or
+fixturegapextension; oldredsource/packets preserved. NativefinishInput isseparate
+R&D afterownedrealVAD_END only, no source/EOUauthority frommodelEOS/padding.
+
+Giga-finalization-screen01 standaloneCPU2/B11: same32fixed±.8s generated-source
+intervals,2repeats×3freshstreamvariants/192streams. Astream-only/BsourceEOS/
+Csource+fixed.66transportzeros+EOS all7/9,false0/23,bothreps,miss2+4. EOSadds0
+decodecalls/nochanges; tailadds69calls/rep,nochanges,+76/74msmedian. Source18
+alreadycanonicalonfixedinterval, soactualsource18lossnotprovedEOS-related.
+No prodchange; all192streamrefs/modelwrapperreleased/childreaped, intactpins,
+startup1.087s/peak364.16MiB/wall57.236s. Report3cadd451.../summaryab2940fa.../
+masks58a63b43.../analysis2d9229d0.... Testholdreleased, nofurtherNNauthorized.
+
+## 2026-10-30 — sealed-quiet/intent-anchor redesign software checkpoint
+
+Valid until: this source/journal changes — then treat as history.
+
+ADR0264 separates fullphysical AUDIO origin/geometry/provenquiet fromoriginal
+earliestpotential INTENTreader/sequence. Alreadysealed .5low+3/4800quiet DATA
+persistsacrosslogicalbarrier; old/mixed/unclassifiedpotential neverrelabels.
+Actualacceptedcapture opaque ref bindsASRcauseonceatbirth inclNone; finaluses
+storedcause; confirm/wordcut preserveoriginalhandoff, no latecurrentborrow.
+Final9file566pass34.78s, scopedRuff/whitespaceclean, independentSOURCEGO.
+All4recordedtiming probes+fullgeometryhashstability pass. Reviewcaught/fixed
+cleannewreaderpositiveafterzero-carrysealedquiet, contrastingold64carryveto;
+rawNone/revokedconfirmdefers/aborts preclaim; postnativeconfirm/wordcutrevocation
+rechecksoriginalcause beforeSG/latch; callershonorcentralFalse. Earlier563/564
+gatesdidnotcoverlaterfixes;566islatestaffectedgate, no modelresultsselected.
+
+Journal54source/outputfakes25.66s/independentGO: unchangedactualcalls/objects,
+per-unit audio/cause/intentfirstpotential anchors+PCM hashes anddecoder/voter/
+publication stages, boundoverflow/errorinfra. No source/guard modifications by
+journal. Two-fake races correctedtosynchronizeonreadonlyEOF+fixtureoutputready
+withoutalteringrealpacedbenchmarkoraddingcomponentwaits. Source01redimmutable.
+FullCI/newsource-runtime02 native stillpending; no default/live promotion.
+
+## 2026-12-23 — Land the spoken STOP work switched off (ADR-0267)
+
+Valid until: a STOP recipe is qualified live or removed — then treat as history.
+
+- Merged current `main` into `codex/raw-stop-onsets` (25 commits, 2026-10-29 to 2026-11-08).
+- Three default changes found and put behind explicit switches: partial STOP identity and self-echo
+  veto (ADR-0259/0260), the `STOP_APPLIED` receipt, and played-text capture. A physical engine now
+  refuses an unqualified STOP recipe before device or model work, and readiness reports it.
+- Offline checks, CPU only, existing models, no threshold change (43 clips; ordinals only):
+  - Ordinary errors 15→17 of 210 reproduced. Changed owner clips: 4 (3→1), 5 (0→1), 19 (2→1),
+    20 (2→3), 36 (1→4). Cause: the profile swaps the ordinary streaming model too, and ties fall
+    back to it. STOP-clip errors fall from 2 to 0 (owner) and 4 to 0 (microphone).
+  - SenseVoice then Parakeet v3, median of 4 on a loaded computer: 1.26 s + 1.12/0.95/1.64 s
+    (2/4/8 threads) for the microphone span against 1.10 s available; 0.88 s + 0.88/1.17/1.35 s
+    for owner 9 against 0.70 s; 0.50 s + 0.79/0.77/0.81 s for owner 7 against 1.40 s.
+  - The streaming model misses the microphone STOP after 100 to 800 ms of digital silence, and
+    recognizes it from the bare clip and with room-level noise (5/5). Owner 7 and 9 are 0/5 with
+    that noise. The matching negative arm hit its time limit and is not measured.
+- `main`'s own tests against this code, in a scratch copy: the only lasting differences are six lists
+  that name the added files, two profiles and two event kinds. Two load-related timing failures passed
+  when repeated.
+- A stray empty `/tmp/.git` on this computer makes 86 private-fixture tests refuse to run, on `main`
+  too. They pass with `TMPDIR` and `--basetemp` outside `/tmp`. The folder was left in place.
+- Full CI-style gate on `85ae02c`, eight parallel file groups, two LiveKit files excluded:
+  **13,771 passed, 31 skipped, 1 failed**; longest group 239 s. The failure is
+  `test_main_real_signal_prelink_returns_signal_status_without_receipt[2-130]`. A shell background job
+  ignores Ctrl-C, so the test cannot receive it. It passes in the foreground and in the background with
+  Ctrl-C restored, and behaves the same on `main`. LiveKit files: 30 passed.
+- Independent review: land after fixes. Fixed: console typing was ignored in STOP mode, a STOP setting
+  survived a switch back to an ordinary profile, and v2 immediate barge-in never found its cause.
+  Remaining limits are the trial blockers in ADR-0267. Second review of the fixes: land.
+- No microphone, speaker, live route, download, GPU or default change.

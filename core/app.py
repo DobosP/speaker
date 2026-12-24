@@ -505,7 +505,11 @@ def _run_console(runtime: VoiceRuntime, engine) -> None:
             text = line.strip()
             if not text:
                 continue
-            engine.final(text)
+            if runtime.verified_stop_required:
+                # That mode treats engine text as audio; typing is explicit input.
+                runtime.submit_text(text)
+            else:
+                engine.final(text)
             runtime.wait_idle()
             for utterance in engine.spoken[spoken_seen:]:
                 print(f"assistant> {utterance}")
@@ -1094,6 +1098,14 @@ def build_runtime(
         command_phrases=(config.get("commands") or {}).keys(),
     )
 
+    # Only the explicit opt-in recipe requests complete-source control admission.
+    # Live engines separately refuse to start it while it is unqualified.
+    verified_stop_args = {}
+    if str((config.get("sherpa") or {}).get("asr_stop_confirmation", "")) == "complete_source_v1":
+        verified_stop_args["verified_stop_required"] = True
+    # ADR-0259/0260 partial STOP repairs are separate and off by default.
+    if "partial_stop_identity" in config:
+        verified_stop_args["partial_stop_identity"] = config["partial_stop_identity"]
     runtime = VoiceRuntime(
         engine,
         llm,
@@ -1145,6 +1157,7 @@ def build_runtime(
         post_barge_response_window_sec=post_barge_response_window_sec,
         diagnostic_observer=diagnostic_observer,
         diagnostic_invalidator=diagnostic_invalidator,
+        **verified_stop_args,
     )
 
     return runtime

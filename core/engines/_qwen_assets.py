@@ -1,4 +1,4 @@
-"""Pinned local Qwen CPU assets. This module never downloads or loads a model."""
+"""Pinned local CPU ASR recipe assets. This module never downloads or loads a model."""
 from __future__ import annotations
 
 import hashlib
@@ -128,3 +128,23 @@ def validate_parakeet_tdt(directory: Path) -> Path:
     for name, (size, sha256) in PARAKEET_TDT_FILES.items():
         verified_file(root / name, size, sha256)
     return root
+
+
+# Pinned matching all-INT8 LibriSpeech+GigaSpeech tuple; never mix checkpoints.
+GIGA_STREAMING_FILES = {
+    'encoder': ('encoder-epoch-99-avg-1.int8.onnx', 187823992, '32c98281c7bd8b63e3e142d007251b37f120572e8fdea9a4f5a79ce22b10ec4f'),
+    'decoder': ('decoder-epoch-99-avg-1.int8.onnx', 539246, '093e23c90869898f761f60aa3363f96d43b9c6e5c06a57860c3a5b3407ab8320'),
+    'joiner': ('joiner-epoch-99-avg-1.int8.onnx', 259335, '831477d390e59a61f1b6a6f763b9903e6c6366ff6034f1ddba613be82637122f'),
+    'tokens': ('tokens.txt', 5048, '49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb'),
+}
+
+
+def validate_giga_streaming_paths(paths: dict[str, str]) -> None:
+    """Verify every selected streaming role before any native construction."""
+    if type(paths) is not dict or set(paths) != set(GIGA_STREAMING_FILES):
+        raise QwenAssetError("giga_streaming_asset_invalid")
+    for role, (_name, size, checksum) in GIGA_STREAMING_FILES.items():
+        value = paths[role]
+        if type(value) is not str or not value:
+            raise QwenAssetError("giga_streaming_asset_invalid")
+        verified_file(Path(value).absolute(), size, checksum)

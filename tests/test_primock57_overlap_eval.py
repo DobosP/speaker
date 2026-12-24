@@ -3,12 +3,18 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import wraps
 import hashlib
+import inspect
 import json
 import os
 from pathlib import Path
 import stat
+import subprocess
+import sys
+import threading
 from types import SimpleNamespace
+from typing import Callable
 
 import pytest
 
@@ -38,6 +44,70 @@ def _private_file(path: Path, payload: bytes = b"bound\n") -> Path:
     path.write_bytes(payload)
     path.chmod(0o600)
     return path
+
+
+def _isolated_real_os_signal_case(case: Callable[..., None]) -> Callable[..., None]:
+    """Keep process-directed signals away from pytest's other native threads.
+
+    pthread_sigmask protects only the calling thread. The suite and even
+    pytest-timeout's thread timer can otherwise accept an os.kill signal while
+    this test expects it to remain pending until the main thread unmasks it.
+    A plain child interpreter runs the original assertions without pytest's
+    timer threads; the parent still fails on any assertion or child signal.
+    """
+
+    @wraps(case)
+    def run_case(**arguments: object) -> None:
+        environment = os.environ.copy()
+        environment.update(
+            SPEAKER_TEST_LOG="0",
+            SPEAKER_LIVE="0",
+            SPEAKER_NO_LOCAL_CONFIG="1",
+            PYTHONDONTWRITEBYTECODE="1",
+            OMP_NUM_THREADS="1",
+            OPENBLAS_NUM_THREADS="1",
+            MKL_NUM_THREADS="1",
+            NUMEXPR_NUM_THREADS="1",
+        )
+        completed = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                "from tests.test_primock57_overlap_eval import "
+                "_run_isolated_real_os_signal_case; "
+                "_run_isolated_real_os_signal_case()",
+                case.__name__,
+                str(arguments["tmp_path"]),
+                str(arguments["signum"]),
+            ],
+            cwd=Path(__file__).resolve().parent.parent,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stdout + completed.stderr
+        assert completed.stdout == "real lifecycle assertions passed\n"
+
+    return run_case
+
+
+def _run_isolated_real_os_signal_case() -> None:
+    case = globals()[sys.argv[1]].__wrapped__
+    # The production publisher already requires Linux /proc for O_TMPFILE
+    # linking. Count native tasks too: Python's enumerate misses native pools.
+    assert len(list(Path("/proc/self/task").iterdir())) == 1
+    arguments: dict[str, object] = {
+        "tmp_path": Path(sys.argv[2]),
+        "signum": int(sys.argv[3]),
+    }
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        if "monkeypatch" in inspect.signature(case).parameters:
+            arguments["monkeypatch"] = monkeypatch
+        case(**arguments)
+    print("real lifecycle assertions passed")
 
 
 @contextmanager
@@ -1344,6 +1414,7 @@ def test_pre_link_interrupt_leaves_no_report(
         getattr(subject.signal, "SIGTERM", 15),
     ],
 )
+@_isolated_real_os_signal_case
 def test_real_os_lifecycle_from_guard_interrupts_before_link(
     tmp_path: Path,
     signum: int,
@@ -1396,6 +1467,7 @@ def test_real_os_lifecycle_from_guard_interrupts_before_link(
         getattr(subject.signal, "SIGTERM", 15),
     ],
 )
+@_isolated_real_os_signal_case
 def test_real_os_lifecycle_during_final_parent_validation_is_prelink(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1501,6 +1573,7 @@ def test_interrupt_after_link_is_recovered_as_committed(
         getattr(subject.signal, "SIGTERM", 15),
     ],
 )
+@_isolated_real_os_signal_case
 def test_real_pending_os_lifecycle_after_link_is_committed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1573,6 +1646,47 @@ def test_real_pending_os_lifecycle_after_link_is_committed(
     assert output.is_file()
     assert output.lstat().st_nlink == 1
     assert stat.S_IMODE(output.lstat().st_mode) == 0o600
+
+
+def test_real_pending_signal_is_isolated_from_unblocked_parent_thread(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ready = threading.Event()
+    release = threading.Event()
+    observed_masks: list[set[int]] = []
+    signal_numbers = subject._commit_signal_numbers()
+    original_handler = subject.signal.getsignal(subject.signal.SIGINT)
+
+    def unblocked_parent_thread() -> None:
+        previous_mask = subject.signal.pthread_sigmask(
+            subject.signal.SIG_UNBLOCK, signal_numbers
+        )
+        try:
+            observed_masks.append(
+                set(subject.signal.pthread_sigmask(subject.signal.SIG_BLOCK, ()))
+            )
+            ready.set()
+            release.wait(30)
+        finally:
+            subject.signal.pthread_sigmask(subject.signal.SIG_SETMASK, previous_mask)
+
+    thread = threading.Thread(target=unblocked_parent_thread, daemon=True)
+    thread.start()
+    try:
+        assert ready.wait(5)
+        assert set(signal_numbers).isdisjoint(observed_masks[0])
+        test_real_pending_os_lifecycle_after_link_is_committed(
+            tmp_path=tmp_path,
+            monkeypatch=monkeypatch,
+            signum=subject.signal.SIGINT,
+        )
+        assert thread.is_alive()
+        assert subject.signal.getsignal(subject.signal.SIGINT) is original_handler
+    finally:
+        release.set()
+        thread.join(5)
+    assert not thread.is_alive()
 
 
 def test_run_lock_close_failure_after_terminal_commit_keeps_success(

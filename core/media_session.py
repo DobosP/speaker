@@ -128,6 +128,7 @@ class CaptureStamp:
     source_device: Any
     source_sample_start: int
     source_sample_end: int
+    input_observation: Any = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -170,6 +171,8 @@ class CaptureBlockContext:
         compare=False,
     )
 
+    input_observation: Any = field(default=None, repr=False, compare=False)
+    played_texts: tuple[str, ...] = field(default=(), repr=False, compare=False)
 
 @dataclass(frozen=True)
 class CaptureGap:
@@ -803,6 +806,7 @@ class CaptureMediaSession:
         max_frames: int = 8,
         capture_epoch: int = 0,
         clock: Callable[[], float] = time.perf_counter,
+        input_context_cell: Any = None,
         context_provider: Optional[
             Callable[[CaptureStamp], CaptureBlockContext]
         ] = None,
@@ -840,6 +844,11 @@ class CaptureMediaSession:
         self._capture_epoch = capture_epoch
         self._clock = clock
         self._context_provider = context_provider
+        if input_context_cell is not None:
+            from always_on_agent.input_causes import ReaderContextCell
+            if type(input_context_cell) is not ReaderContextCell:
+                raise TypeError("input context must be a trusted immutable context cell")
+        self._input_context_cell = input_context_cell
         self._stop = threading.Event()
         self._terminal = threading.Event()
         self._error: Optional[BaseException] = None
@@ -971,6 +980,10 @@ class CaptureMediaSession:
             while not self._stop.is_set():
                 sample_rate_hz = int(self._source.actual_samplerate)
                 frames = max(1, int(sample_rate_hz * self._block_seconds))
+                # Copy one immutable reference BEFORE a potentially blocking read.
+                # Newer input during that read cannot retag its older samples.
+                input_observation = (None if self._input_context_cell is None
+                                     else self._input_context_cell.value)
                 pcm, overflowed = self._source.read(frames)
                 if self._stop.is_set():
                     break
@@ -1008,6 +1021,7 @@ class CaptureMediaSession:
                     source_device=source_device,
                     source_sample_start=sample_start,
                     source_sample_end=sample_end,
+                    input_observation=input_observation,
                 )
                 context = (
                     self._context_provider(stamp)
@@ -1016,7 +1030,8 @@ class CaptureMediaSession:
                         and float(sample_count) / float(sample_rate_hz)
                         <= self._buffer_seconds + 1e-12
                     )
-                    else None
+                    else (CaptureBlockContext(input_observation=input_observation)
+                          if input_observation is not None else None)
                 )
                 result = self.mailbox.offer(
                     pcm,

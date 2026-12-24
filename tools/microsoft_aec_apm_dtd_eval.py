@@ -106,6 +106,7 @@ _EAGER_LOCAL_IMPORT_FILES = (
     "always_on_agent/event_bus.py",
     "always_on_agent/events.py",
     "always_on_agent/followups.py",
+    "always_on_agent/input_causes.py",
     "always_on_agent/memory.py",
     "always_on_agent/models.py",
     "always_on_agent/origin.py",
@@ -154,10 +155,21 @@ _EAGER_LOCAL_IMPORT_FILES = (
     "tools/streaming_stt/__init__.py",
     "tools/streaming_stt/bounded_io.py",
 )
+_STRICT_STOP_AUDIT_FILES = (
+    "always_on_agent/stop_admission.py",
+    "core/engines/_qwen_assets.py",
+    "core/engines/_sense_voice.py",
+    "core/engines/_sherpa_verified_stop.py",
+    "core/engines/_verified_stop.py",
+    "core/engines/_silero_raw_v4.py",
+    "core/engines/_raw_stop_source.py",
+)
+# Keep lazy policy files bound without pretending they were eagerly imported.
 _CLOSURE_FILES = tuple(
     sorted(
         (
             *_EAGER_LOCAL_IMPORT_FILES,
+            *_STRICT_STOP_AUDIT_FILES,
             "core/engines/_apm.py",
             "requirements-remote.txt",
         )

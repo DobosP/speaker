@@ -70,6 +70,16 @@ def test_evaluator_provenance_includes_streaming_decode_sources() -> None:
     assert "core/engines/_output_cleanup.py" in evaluate._EVALUATOR_SOURCE_FILES
     assert "core/engines/_semantic_hold.py" in (evaluate._EVALUATOR_SOURCE_FILES)
     default_files = evaluate._evaluator_source_files()
+    assert {
+        "always_on_agent/input_causes.py", "always_on_agent/stop_admission.py",
+        "core/engines/_qwen_assets.py", "core/engines/_sense_voice.py",
+        "core/engines/_verified_stop.py", "core/engines/_sherpa_verified_stop.py",
+        "core/engines/_silero_raw_v4.py", "core/engines/_raw_stop_source.py",
+    } <= set(default_files)
+    assert set(evaluate._LAZY_VERIFIED_STOP_AUDIT_FILES) <= set(default_files)
+    assert set(evaluate._EAGER_EVALUATOR_SOURCE_FILES) < set(default_files)
+    assert "always_on_agent/input_causes.py" in evaluate._EAGER_EVALUATOR_SOURCE_FILES
+    assert set(evaluate._LAZY_VERIFIED_STOP_AUDIT_FILES).isdisjoint(evaluate._EAGER_EVALUATOR_SOURCE_FILES)
     shadow_files = evaluate._evaluator_source_files(logical_turn_shadow=True)
     async_files = evaluate._evaluator_source_files(
         logical_turn_shadow=True,
@@ -1381,7 +1391,7 @@ def test_evaluator_async_mode_uses_schema_four_and_real_worker_harness(
     assert report["engine"]["final_execution"] == (
         "post-capture-dedicated-worker-drain"
     )
-    assert report["engine"]["evaluator_source_files"] == 34
+    assert report["engine"]["evaluator_source_files"] == 42
     assert "PRIVATE" not in json.dumps(evidence, sort_keys=True)
     payload = (
         json.dumps(report, sort_keys=True, separators=(",", ":")).encode("utf-8")

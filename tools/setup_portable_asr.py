@@ -153,14 +153,21 @@ def prepare_bundle(bundle_dir, *, cache_root=None, download=False):
     return assets.validate_qwen_bundle(bundle_dir)
 
 
-def install_profile(config_root, bundle_dir, sense_voice_dir=None, *, verifier="sensevoice", parakeet_dir=None, add_profile=None):
+def install_profile(config_root, bundle_dir, sense_voice_dir=None, *, verifier="sensevoice", parakeet_dir=None, verified_stop_streaming_dir=None, raw_stop_observer=False, add_profile=None):
     """Add one optional profile to the local overlay; keep every other key."""
     from core.config import deep_merge
     if verifier not in {"sensevoice", "parakeet"}:
         raise ValueError("portable_asr_verifier_invalid")
+    if type(raw_stop_observer) is not bool or (raw_stop_observer and verified_stop_streaming_dir is None):
+        raise ValueError("raw_stop_requires_verified_streaming_tuple")
+    if verified_stop_streaming_dir is not None and verifier != "sensevoice":
+        raise ValueError("verified_stop_requires_sense_voice")
     if add_profile is None:
         from core import config as profile_config
-        add_profile = profile_config.add_qwen_sensevoice_profile if verifier == "sensevoice" else profile_config.add_qwen_parakeet_profile
+        if verified_stop_streaming_dir is not None:
+            add_profile = profile_config.add_qwen_raw_stop_profile if raw_stop_observer else profile_config.add_qwen_verified_stop_profile
+        else:
+            add_profile = profile_config.add_qwen_sensevoice_profile if verifier == "sensevoice" else profile_config.add_qwen_parakeet_profile
     config_root = Path(config_root).absolute()
     assets.validate_qwen_bundle(bundle_dir)
     voter_dir = sense_voice_dir if verifier == "sensevoice" else parakeet_dir
@@ -170,13 +177,19 @@ def install_profile(config_root, bundle_dir, sense_voice_dir=None, *, verifier="
         assets.validate_sense_voice(voter_dir)
     else:
         assets.validate_parakeet_tdt(voter_dir)
+    stream_args = {}
+    if verified_stop_streaming_dir is not None:
+        directory = Path(verified_stop_streaming_dir).absolute()
+        assets.validate_giga_streaming_paths({role: str(directory / row[0])
+                                             for role, row in assets.GIGA_STREAMING_FILES.items()})
+        stream_args["streaming_model_dir"] = str(directory)
     base = _json(_read(config_root / "config.json"))
     local_path = config_root / "config.local.json"
     previous = _read(local_path) if local_path.exists() else None
     local = _json(previous) if previous is not None else {}
     effective = deep_merge(base, local)
     voter_key = "sense_voice_dir" if verifier == "sensevoice" else "parakeet_model_dir"
-    updated = add_profile(effective, qwen_model_dir=str(Path(bundle_dir).absolute()), **{voter_key: str(Path(voter_dir).absolute())})
+    updated = add_profile(effective, qwen_model_dir=str(Path(bundle_dir).absolute()), **{voter_key: str(Path(voter_dir).absolute())}, **stream_args)
     if {k: v for k, v in updated.items() if k != "final_stt_profiles"} != {k: v for k, v in effective.items() if k != "final_stt_profiles"}:
         raise ValueError("portable_asr_profile_changed_other_settings")
     local["final_stt_profiles"] = updated["final_stt_profiles"]
@@ -184,6 +197,8 @@ def install_profile(config_root, bundle_dir, sense_voice_dir=None, *, verifier="
     if raw != previous:
         _write_atomic(local_path, raw, previous=previous)
     name = "qwen-sensevoice-cpu" if verifier == "sensevoice" else "qwen-parakeet-cpu"
+    if verified_stop_streaming_dir is not None:
+        name = "qwen-sensevoice-cpu-v3" if raw_stop_observer else "qwen-sensevoice-cpu-v2"
     return {"profile": name, "profile_installed": True, "selection_changed": False}
 
 
@@ -195,6 +210,8 @@ def main(argv=None):
     parser.add_argument("--sense-voice-dir", type=Path)
     parser.add_argument("--verifier", choices=("sensevoice", "parakeet"), default="sensevoice")
     parser.add_argument("--parakeet-dir", type=Path)
+    parser.add_argument("--verified-stop-streaming-dir", type=Path, help="Add the explicit complete-source CPU v2 recipe using this verified matching streaming tuple")
+    parser.add_argument("--raw-stop-observer", action="store_true", help="Add the opt-in CPU v3 raw-onset recipe; requires --verified-stop-streaming-dir")
     parser.add_argument("--download", action="store_true", help="Download missing pinned Qwen assets, rather than reuse --cache-root")
     parser.add_argument("--install-profile", action="store_true", help="Add the optional CPU profile to config.local.json; never selects it")
     args = parser.parse_args(argv)
@@ -205,7 +222,7 @@ def main(argv=None):
         result = {"bundle_verified": True, "profile_installed": False, "selection_changed": False}
         if args.install_profile:
             parakeet = args.parakeet_dir or args.config_root / "pretrained_models/sherpa/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
-            result.update(install_profile(args.config_root, bundle, sense, verifier=args.verifier, parakeet_dir=parakeet))
+            result.update(install_profile(args.config_root, bundle, sense, verifier=args.verifier, parakeet_dir=parakeet, verified_stop_streaming_dir=args.verified_stop_streaming_dir, raw_stop_observer=args.raw_stop_observer))
         print(json.dumps(result))
         return 0
     except (OSError, ValueError, KeyError, zipfile.BadZipFile):

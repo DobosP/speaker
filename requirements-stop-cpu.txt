@@ -1,4 +1,4 @@
 # Optional CPU runtime for the opt-in raw Silero v4 STOP observer.
 # The existing Sherpa/Qwen/SenseVoice setup and pinned model assets are separate.
 # This CPU package/version is the one used by the recorded Linux experiments.
-onnxruntime==1.27.0
+onnxruntime==1.32.0
